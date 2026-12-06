@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Platform theme only: the real UI is Jetpack Compose. Keeping the
+         window theme framework-based avoids an AppCompat dependency and
+         keeps startup cheap on the Unisoc T606. -->
+    <style name="Theme.MeshDial" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.MeshDial.InCall" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101418</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>
