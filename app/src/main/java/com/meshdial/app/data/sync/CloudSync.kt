@@ -39,7 +39,7 @@ class AndroidCloudSyncDataSource(context: Context) : CloudSyncDataSource {
             val androidAccount = Account(account.name, account.type)
             val extras = Bundle().apply {
                 putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
-                putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITO, true)
+                putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
             }
             ContentResolver.requestSync(
                 androidAccount,

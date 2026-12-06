@@ -44,7 +44,7 @@ fun AvatarCircle(
         .split(Regex("\\s+"))
         .filter { it.isNotEmpty() }
         .take(2)
-        .joinToString("") { it.first().uppercaseChar() }
+        .joinToString("") { it.first().uppercase() }
         .ifEmpty { "?" }
     Box(
         modifier = modifier

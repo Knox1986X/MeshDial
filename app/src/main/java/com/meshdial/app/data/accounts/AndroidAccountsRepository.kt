@@ -18,7 +18,7 @@ class AndroidAccountsRepository(context: Context) : AccountsRepository {
     private val appContext: Context = context.applicationContext
 
     override fun getAvailableAccounts(): List<SyncAccount> {
-        val accountManager = appContext.getSystemService(Context.ACCOUNT_MANAGER_SERVICE)
+        val accountManager = appContext.getSystemService(Context.ACCOUNT_SERVICE)
             as? AccountManager ?: return emptyList()
 
         val found = linkedSetOf<SyncAccount>()
