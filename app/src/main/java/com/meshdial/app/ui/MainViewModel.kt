@@ -1,6 +1,7 @@
 package com.meshdial.app.ui
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meshdial.app.data.preferences.UserPreferences
@@ -69,6 +70,10 @@ class MainViewModel(
     private val cloudSyncDataSource: CloudSyncDataSource
 ) : ViewModel() {
 
+    private companion object {
+        const val TAG = "MeshDialVM"
+    }
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -99,6 +104,7 @@ class MainViewModel(
 
     fun refreshSystemState() {
         viewModelScope.launch(Dispatchers.IO) {
+          try {
             val accounts = accountsRepository.getAvailableAccounts()
             val savedAccount = preferences.selectedAccount()
             val snapshot = MainUiState(
@@ -126,6 +132,10 @@ class MainViewModel(
                     autoSyncEnabled = snapshot.autoSyncEnabled
                 )
             }
+          } catch (e: Exception) {
+            Log.e(TAG, "refreshSystemState failed (non-fatal)", e)
+            _uiState.update { it.copy(isLoading = false) }
+          }
         }
     }
 
@@ -194,7 +204,13 @@ class MainViewModel(
     // ------------------------------------------------------------------
 
     fun refreshContacts() {
-        viewModelScope.launch { contactsRepository.refresh() }
+        viewModelScope.launch {
+            try {
+                contactsRepository.refresh()
+            } catch (e: Exception) {
+                Log.e(TAG, "refreshContacts failed (non-fatal)", e)
+            }
+        }
     }
 
     fun selectContact(contact: Contact?) {
@@ -296,8 +312,12 @@ class MainViewModel(
 
     fun refreshCallLog() {
         viewModelScope.launch {
-            val entries = callLogRepository.getCallLog()
-            _uiState.update { it.copy(callLog = entries) }
+            try {
+                val entries = callLogRepository.getCallLog()
+                _uiState.update { it.copy(callLog = entries) }
+            } catch (e: Exception) {
+                Log.e(TAG, "refreshCallLog failed (non-fatal)", e)
+            }
         }
     }
 

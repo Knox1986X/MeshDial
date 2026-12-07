@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.os.Bundle
 import android.provider.ContactsContract
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -50,6 +51,14 @@ class AndroidCloudSyncDataSource(context: Context) : CloudSyncDataSource {
     }
 
     override fun schedulePeriodicSync() {
+        try {
+            schedulePeriodicSyncInternal()
+        } catch (e: Exception) {
+            Log.e(TAG, "schedulePeriodicSync failed (non-fatal)", e)
+        }
+    }
+
+    private fun schedulePeriodicSyncInternal() {
         val request = PeriodicWorkRequestBuilder<ContactsSyncWorker>(4, TimeUnit.HOURS)
             .setConstraints(
                 Constraints.Builder()
@@ -66,10 +75,15 @@ class AndroidCloudSyncDataSource(context: Context) : CloudSyncDataSource {
     }
 
     override fun cancelPeriodicSync() {
-        WorkManager.getInstance(appContext).cancelUniqueWork(WORK_NAME)
+        try {
+            WorkManager.getInstance(appContext).cancelUniqueWork(WORK_NAME)
+        } catch (e: Exception) {
+            Log.e(TAG, "cancelPeriodicSync failed (non-fatal)", e)
+        }
     }
 
     companion object {
+        private const val TAG = "MeshDialSync"
         const val WORK_NAME = "meshdial_contacts_sync"
     }
 }

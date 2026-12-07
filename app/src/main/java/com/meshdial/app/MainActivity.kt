@@ -2,6 +2,8 @@ package com.meshdial.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModel
@@ -19,6 +21,10 @@ import org.koin.core.context.GlobalContext
  *
  * External `tel:` intents open the dialpad pre-filled with the number.
  * Dependencies come from the Koin graph started in [MeshDialApp].
+ *
+ * Startup is wrapped: if the graph or ViewModel cannot be created (e.g. a
+ * broken OEM system service), a plain fallback screen explains where the
+ * crash log is instead of the process dying with a system error dialog.
  */
 class MainActivity : ComponentActivity() {
 
@@ -27,35 +33,49 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val koin = GlobalContext.get()
-        val factory = object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
-                @Suppress("UNCHECKED_CAST")
-                return MainViewModel(
-                    appContext = applicationContext,
-                    contactsRepository = koin.get(),
-                    callLogRepository = koin.get(),
-                    accountsRepository = koin.get(),
-                    preferences = koin.get(),
-                    cloudSyncDataSource = koin.get()
-                ) as T
+        try {
+            val koin = GlobalContext.get()
+            val factory = object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+                    @Suppress("UNCHECKED_CAST")
+                    return MainViewModel(
+                        appContext = applicationContext,
+                        contactsRepository = koin.get(),
+                        callLogRepository = koin.get(),
+                        accountsRepository = koin.get(),
+                        preferences = koin.get(),
+                        cloudSyncDataSource = koin.get()
+                    ) as T
+                }
             }
-        }
-        viewModel = ViewModelProvider(this, factory)[MainViewModel::class.java]
+            viewModel = ViewModelProvider(this, factory)[MainViewModel::class.java]
 
-        handleDialIntent(intent)
+            handleDialIntent(intent)
 
-        setContent {
-            MeshDialTheme {
-                MainApp(viewModel)
+            setContent {
+                MeshDialTheme {
+                    MainApp(viewModel)
+                }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start main UI", e)
+            setContentView(
+                TextView(this).apply {
+                    text = "Не удалось запустить MeshDial.\n\n" +
+                        "${e.javaClass.simpleName}: ${e.message}\n\n" +
+                        "Лог сбоя: Android/data/com.meshdial.app/files/${MeshDialApp.CRASH_LOG_NAME}"
+                    setPadding(48, 48, 48, 48)
+                }
+            )
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDialIntent(intent)
+        if (::viewModel.isInitialized) {
+            handleDialIntent(intent)
+        }
     }
 
     private fun handleDialIntent(intent: Intent?) {
@@ -76,5 +96,9 @@ class MainActivity : ComponentActivity() {
         if (number.isNotEmpty()) {
             viewModel.onExternalDialNumber(number)
         }
+    }
+
+    private companion object {
+        const val TAG = "MeshDialMain"
     }
 }

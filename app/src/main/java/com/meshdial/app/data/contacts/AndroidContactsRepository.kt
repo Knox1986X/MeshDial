@@ -7,6 +7,7 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Email
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -41,6 +42,10 @@ class AndroidContactsRepository(
     private val preferences: UserPreferences
 ) : ContactsRepository {
 
+    private companion object {
+        const val TAG = "MeshDialContacts"
+    }
+
     private val appContext: Context = context.applicationContext
     private val resolver = appContext.contentResolver
 
@@ -63,9 +68,13 @@ class AndroidContactsRepository(
                 scope.launch { refresh() }
             }
         }
-        resolver.registerContentObserver(Contacts.CONTENT_URI, true, contentObserver)
-        resolver.registerContentObserver(RawContacts.CONTENT_URI, true, contentObserver)
-        observer = contentObserver
+        try {
+            resolver.registerContentObserver(Contacts.CONTENT_URI, true, contentObserver)
+            resolver.registerContentObserver(RawContacts.CONTENT_URI, true, contentObserver)
+            observer = contentObserver
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to register contacts observer (non-fatal)", e)
+        }
     }
 
     override fun stopObserving() {
@@ -78,7 +87,11 @@ class AndroidContactsRepository(
     // ------------------------------------------------------------------
 
     override suspend fun refresh() {
-        val loaded = withContext(Dispatchers.IO) { loadContacts() }
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { loadContacts() }
+                .onFailure { Log.e(TAG, "loadContacts failed", it) }
+                .getOrDefault(emptyList())
+        }
         _contacts.value = loaded
     }
 
@@ -124,7 +137,8 @@ class AndroidContactsRepository(
                     }
                 }
             }
-        } catch (e: SecurityException) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Contacts provider query failed", e)
             return emptyList()
         }
         if (rawByContactId.isEmpty()) return emptyList()
@@ -141,7 +155,8 @@ class AndroidContactsRepository(
                     }
                 }
             }
-        } catch (e: SecurityException) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Contacts provider query failed", e)
             return emptyList()
         }
 
@@ -175,12 +190,13 @@ class AndroidContactsRepository(
                     }
                 }
             }
-        } catch (e: SecurityException) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Contacts provider query failed", e)
             return emptyList()
         }
 
-        return names.entries.map { (contactId, displayName) ->
-            val raw = rawByContactId.getValue(contactId)
+        return names.entries.mapNotNull { (contactId, displayName) ->
+            val raw = rawByContactId[contactId] ?: return@mapNotNull null
             Contact(
                 id = contactId,
                 rawContactId = raw.rawContactId,

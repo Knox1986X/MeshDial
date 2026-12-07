@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.meshdial.app.InCallActivity
 import com.meshdial.app.R
@@ -36,7 +37,11 @@ class CallNotificationManager(context: Context) {
             vibrationPattern = longArrayOf(0, 400, 200, 400)
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
-        notificationManager.createNotificationChannel(channel)
+        try {
+            notificationManager.createNotificationChannel(channel)
+        } catch (e: Exception) {
+            Log.e(TAG, "createNotificationChannel failed (non-fatal)", e)
+        }
     }
 
     fun showCallNotification(state: CallUiState) {
@@ -77,7 +82,7 @@ class CallNotificationManager(context: Context) {
 
         try {
             notificationManager.notify(NOTIFICATION_ID, builder.build())
-        } catch (e: SecurityException) {
+        } catch (e: Exception) {
             // POST_NOTIFICATIONS not granted (Android 13+): the in-call UI
             // launched from the service still covers the ringing case.
         }
@@ -88,6 +93,7 @@ class CallNotificationManager(context: Context) {
     }
 
     companion object {
+        private const val TAG = "MeshDialNotifier"
         const val CHANNEL_ID = "incoming_calls"
         private const val NOTIFICATION_ID = 1001
         private const val REQUEST_CODE = 42
