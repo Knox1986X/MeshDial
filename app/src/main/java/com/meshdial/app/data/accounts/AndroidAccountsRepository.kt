@@ -2,6 +2,7 @@ package com.meshdial.app.data.accounts
 
 import android.accounts.AccountManager
 import android.content.Context
+import android.util.Log
 import com.meshdial.app.domain.model.SyncAccount
 import com.meshdial.app.domain.repository.AccountsRepository
 
@@ -27,14 +28,18 @@ class AndroidAccountsRepository(context: Context) : AccountsRepository {
                 accountManager.getAccountsByType(type).forEach { account ->
                     found.add(SyncAccount(name = account.name, type = account.type))
                 }
-            } catch (e: SecurityException) {
-                // GET_ACCOUNTS denied — surfaced to the user as "no accounts".
+            } catch (e: Exception) {
+                // GET_ACCOUNTS denied (SecurityException) or an OEM AccountManager
+                // quirk — surfaced to the user as "no accounts".
+                Log.e(TAG, "getAccountsByType($type) failed", e)
             }
         }
         return found.sortedBy { it.name.lowercase() }
     }
 
     companion object {
+        private const val TAG = "MeshDialAccounts"
+
         /**
          * Account types with a contacts sync adapter on stock Android/HiOS:
          * Google (Gmail), AOSP Exchange, and Microsoft work accounts.

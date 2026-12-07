@@ -3,6 +3,7 @@ package com.meshdial.app.data.calllog
 import android.content.ContentUris
 import android.content.Context
 import android.provider.CallLog
+import android.util.Log
 import com.meshdial.app.domain.model.CallLogEntry
 import com.meshdial.app.domain.model.CallType
 import com.meshdial.app.domain.repository.CallLogRepository
@@ -12,8 +13,10 @@ import kotlinx.coroutines.withContext
 /**
  * [CallLogRepository] backed by `CallLog.Calls`.
  *
- * Reads are one indexed query ordered by date (newest first); no caching
- * layer is involved, which keeps memory use minimal on the target device.
+ * Reads are one query ordered by date (newest first). The limit is applied
+ * while iterating the cursor instead of the fragile `LIMIT` sort-order
+ * suffix, which some OEM providers (HiOS) reject. Every failure is caught
+ * and logged: a broken call-log read must never crash the dialer.
  */
 class AndroidCallLogRepository(context: Context) : CallLogRepository {
 
@@ -31,14 +34,12 @@ class AndroidCallLogRepository(context: Context) : CallLogRepository {
                     CallLog.Calls.DATE,
                     CallLog.Calls.DURATION
                 )
-                // The provider honours a LIMIT suffix on the sort order.
-                val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT $limit"
                 resolver.query(
                     CallLog.Calls.CONTENT_URI,
                     projection,
                     null,
                     null,
-                    sortOrder
+                    "${CallLog.Calls.DATE} DESC"
                 )?.use { cursor ->
                     val idIdx = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
                     val numberIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
@@ -46,7 +47,7 @@ class AndroidCallLogRepository(context: Context) : CallLogRepository {
                     val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
                     val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
                     val durationIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
-                    while (cursor.moveToNext()) {
+                    while (cursor.moveToNext() && entries.size < limit) {
                         entries.add(
                             CallLogEntry(
                                 id = cursor.getLong(idIdx),
@@ -59,12 +60,10 @@ class AndroidCallLogRepository(context: Context) : CallLogRepository {
                         )
                     }
                 }
-            } catch (e: SecurityException) {
-                // READ_CALL_LOG not granted (yet) — caller shows empty state.
-                return@withContext emptyList()
-            } catch (e: IllegalArgumentException) {
-                // Defensive: some OEM providers reject the LIMIT suffix.
-                return@withContext entries
+            } catch (e: Exception) {
+                // No READ_CALL_LOG permission yet, or an OEM provider quirk —
+                // the UI shows its empty state either way.
+                Log.e(TAG, "getCallLog failed, returning ${entries.size} entries", e)
             }
             entries
         }
@@ -74,7 +73,8 @@ class AndroidCallLogRepository(context: Context) : CallLogRepository {
             try {
                 val uri = ContentUris.withAppendedId(CallLog.Calls.CONTENT_URI, id)
                 resolver.delete(uri, null, null) > 0
-            } catch (e: SecurityException) {
+            } catch (e: Exception) {
+                Log.e(TAG, "deleteCallLogEntry($id) failed", e)
                 false
             }
         }
@@ -86,5 +86,9 @@ class AndroidCallLogRepository(context: Context) : CallLogRepository {
         CallLog.Calls.REJECTED_TYPE -> CallType.REJECTED
         CallLog.Calls.VOICEMAIL_TYPE -> CallType.VOICEMAIL
         else -> CallType.UNKNOWN
+    }
+
+    private companion object {
+        const val TAG = "MeshDialCallLog"
     }
 }
