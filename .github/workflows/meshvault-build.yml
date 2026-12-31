@@ -1,0 +1,124 @@
+name: MeshVault Build
+
+# Отдельный workflow: собирает MeshVault (Android + Linux + Windows) и не трогает
+# сборку звонилки MeshDial (.github/workflows/android-build.yml).
+
+on:
+  push:
+    paths:
+      - 'meshvault/**'
+      - '.github/workflows/meshvault-build.yml'
+  pull_request:
+    paths:
+      - 'meshvault/**'
+      - '.github/workflows/meshvault-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: meshvault
+
+jobs:
+  engine-tests:
+    name: Engine tests (JVM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - run: chmod +x gradlew
+      - name: Run vault engine tests
+        run: ./gradlew :composeApp:desktopTest --console=plain --stacktrace
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meshvault-test-report
+          path: meshvault/composeApp/build/reports/tests/**
+          if-no-files-found: ignore
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - run: chmod +x gradlew
+      - name: Assemble debug APK
+        run: ./gradlew :composeApp:assembleDebug --console=plain --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: meshvault-android-debug
+          path: meshvault/composeApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  linux:
+    name: Linux build (Zorin / Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - run: chmod +x gradlew
+      - name: Build portable app image
+        run: ./gradlew :composeApp:createDistributable --console=plain --stacktrace
+      - name: Build .deb (best effort)
+        continue-on-error: true
+        run: ./gradlew :composeApp:packageDeb --console=plain
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: meshvault-linux-portable
+          path: meshvault/composeApp/build/compose/binaries/main/app/**
+          if-no-files-found: error
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: meshvault-linux-deb
+          path: meshvault/composeApp/build/compose/binaries/main/deb/*.deb
+          if-no-files-found: warn
+
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - name: Build portable app image
+        run: ./gradlew.bat :composeApp:createDistributable --console=plain --stacktrace
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: meshvault-windows-portable
+          path: meshvault/composeApp/build/compose/binaries/main/app/**
+          if-no-files-found: error
