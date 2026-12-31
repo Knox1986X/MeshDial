@@ -157,6 +157,7 @@ jobs:
         with:
           packages: 'platforms;android-34 build-tools;34.0.0'
       - name: Build portable app image
+        shell: bash
         run: |
           set +e
           ./gradlew.bat :composeApp:createDistributable --console=plain --stacktrace > /tmp/gradle.log 2>&1
