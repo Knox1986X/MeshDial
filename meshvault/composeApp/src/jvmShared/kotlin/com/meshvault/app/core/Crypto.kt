@@ -24,6 +24,7 @@ object Crypto {
     private const val KEY_BYTES = 32
     private const val GCM_NONCE = 12
     private const val GCM_TAG_BITS = 128
+    private const val GCM_TAG_BYTES = 16
 
     private val random = SecureRandom()
 
@@ -52,7 +53,7 @@ object Crypto {
 
     /** Бросает AEADBadTagException, если ключ неверный или данные изменены. */
     fun open(key: ByteArray, sealed: ByteArray): ByteArray {
-        require(sealed.size > GCM_NONCE + 16) { "ciphertext too short" }
+        require(sealed.size >= GCM_NONCE + GCM_TAG_BYTES) { "ciphertext too short" }
         val nonce = sealed.copyOfRange(0, GCM_NONCE)
         val body = sealed.copyOfRange(GCM_NONCE, sealed.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
