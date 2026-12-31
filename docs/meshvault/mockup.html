@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshVault — визуальный макет (v0.1)</title>
+<style>
+  :root{
+    --bg:#07080B; --surface:#15181F; --surface2:#1B1F28; --surface3:#22262F;
+    --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
+    --txt:#F2F4F8; --dim:#8A93A6; --dim2:#5F6779;
+    --violet:#7C5CFF; --mint:#37E6C0; --danger:#FF5C7A; --amber:#FFC773;
+    --grad:linear-gradient(135deg,#7C5CFF 0%,#5E7BFF 45%,#37E6C0 100%);
+    --r-xl:32px; --r-lg:26px; --r-md:18px; --r-sm:12px;
+    --fs-11:11px; --fs-13:13px; --fs-15:15px; --fs-22:22px; --fs-32:32px;
+  }
+  *{box-sizing:border-box; -webkit-font-smoothing:antialiased}
+  html,body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#1a1730 0%,transparent 60%),
+                                radial-gradient(900px 500px at 90% 0%,#0e2b2a 0%,transparent 55%),#07080B;color:var(--txt);
+    font-family:"Inter","Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1500px;margin:0 auto;padding:56px 28px 96px}
+  header.top{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:8px}
+  .mark{width:56px;height:56px;border-radius:18px;background:var(--grad);display:grid;place-items:center;
+    box-shadow:0 14px 34px -12px rgba(124,92,255,.85)}
+  .mark svg{width:26px;height:26px}
+  h1{font-size:34px;line-height:1.1;margin:0;letter-spacing:-.02em;font-weight:700}
+  .sub{color:var(--dim);font-size:14px;margin:10px 0 0;max-width:820px;line-height:1.6}
+  .tokenbar{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 44px}
+  .token{display:flex;align-items:center;gap:9px;background:var(--surface);border:1px solid var(--line);
+    border-radius:999px;padding:7px 14px 7px 8px;font-size:12px;color:var(--dim)}
+  .sw{width:20px;height:20px;border-radius:7px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+  .token b{color:var(--txt);font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:56px 44px}
+  .cell{display:flex;flex-direction:column;align-items:center;gap:16px}
+  .cap{text-align:center;max-width:320px}
+  .cap b{display:block;font-size:14px;margin-bottom:4px}
+  .cap span{font-size:12px;color:var(--dim);line-height:1.5}
+
+  /* ─────────────── телефон ─────────────── */
+  .phone{position:relative;width:322px;height:668px;border-radius:42px;padding:10px;
+    background:linear-gradient(160deg,#2a2e38,#14161c 40%,#0c0e12);
+    box-shadow:0 40px 80px -30px #000, 0 0 0 1px rgba(255,255,255,.06), inset 0 0 0 1px rgba(255,255,255,.04)}
+  .screen{position:relative;width:100%;height:100%;border-radius:34px;overflow:hidden;background:var(--bg);
+    display:flex;flex-direction:column}
+  .notch{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:74px;height:20px;
+    background:#000;border-radius:999px;z-index:30}
+  .status{position:relative;display:flex;justify-content:space-between;align-items:center;padding:12px 20px 0;font-size:11px;
+    color:var(--dim);font-weight:600;letter-spacing:.02em;z-index:20}
+  .status .right{display:flex;gap:5px;align-items:center}
+  .bars{display:flex;gap:2px;align-items:flex-end;height:9px}
+  .bars i{width:2.5px;background:var(--dim);border-radius:1px;display:block}
+  .bars i:nth-child(1){height:3px}.bars i:nth-child(2){height:5px}.bars i:nth-child(3){height:7px}.bars i:nth-child(4){height:9px;opacity:.4}
+  .bat{width:17px;height:9px;border:1px solid var(--dim);border-radius:3px;position:relative}
+  .bat::after{content:"";position:absolute;inset:1.5px;right:6px;background:var(--dim);border-radius:1px}
+  .body{flex:1;padding:16px 18px 0;overflow:hidden;display:flex;flex-direction:column;gap:14px}
+  .h1{font-size:24px;font-weight:700;letter-spacing:-.02em;margin:0;line-height:1.15}
+  .h2{font-size:15px;font-weight:650;margin:0}
+  .small{font-size:11px;color:var(--dim)}
+  .tiny{font-size:10px;color:var(--dim2)}
+  .row{display:flex;align-items:center;gap:10px}
+  .between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:13px}
+  .card.soft{background:linear-gradient(160deg,rgba(124,92,255,.16),rgba(55,230,192,.07));border-color:rgba(124,92,255,.28)}
+  .btn{display:flex;align-items:center;justify-content:center;gap:8px;height:46px;border-radius:14px;
+    background:var(--grad);color:#0A0B10;font-weight:700;font-size:14px;border:none;
+    box-shadow:0 14px 28px -14px rgba(124,92,255,.9)}
+  .btn.ghost{background:var(--surface2);color:var(--txt);border:1px solid var(--line2);box-shadow:none;font-weight:600}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--surface2);
+    border:1px solid var(--line);font-size:10.5px;color:var(--dim);font-weight:600;letter-spacing:.02em}
+  .chip.e2e{color:var(--mint);border-color:rgba(55,230,192,.32);background:rgba(55,230,192,.09)}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--mint)}
+  .dot.warn{background:var(--amber)}.dot.bad{background:var(--danger)}
+  .badge{font-size:9px;font-weight:700;letter-spacing:.03em;padding:2px 5px;border-radius:5px;
+    background:var(--surface3);color:var(--dim);border:1px solid var(--line)}
+  .avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(140deg,#3a2f6d,#1d3a3a);
+    border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:700;color:#cfd5e6}
+  .nav{position:absolute;left:0;right:0;bottom:0;height:66px;background:rgba(9,11,15,.94);
+    border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-around;padding-bottom:4px}
+  .nav a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9px;color:var(--dim2);
+    text-decoration:none;font-weight:600;letter-spacing:.02em}
+  .nav a.on{color:var(--txt)}
+  .nav a.on .ic{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .nav .ic{font-size:16px;line-height:1}
+  .pad{padding-bottom:76px}
+
+  /* ─────────────── unlock ─────────────── */
+  .locktop{display:flex;flex-direction:column;align-items:center;gap:9px;padding-top:8px}
+  .bigmark{width:68px;height:68px;border-radius:23px;background:var(--grad);display:grid;place-items:center;
+    box-shadow:0 22px 48px -18px rgba(124,92,255,.9)}
+  .bigmark svg{width:34px;height:34px}
+  .dots{display:flex;gap:13px;margin:14px 0 2px}
+  .dots i{width:11px;height:11px;border-radius:50%;background:transparent;border:1.5px solid #39404F}
+  .dots i.f{background:var(--mint);border-color:var(--mint);box-shadow:0 0 12px rgba(55,230,192,.9)}
+  .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:9px 18px;margin-top:auto;margin-bottom:8px;
+    padding:0 12px}
+  .key{height:52px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:1px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05)}
+  .key b{font-size:20px;font-weight:600;letter-spacing:.01em}
+  .key span{font-size:8px;color:var(--dim2);letter-spacing:.12em}
+  .key.blank{background:transparent;border:none}
+  .finger{margin:0 auto 6px;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;
+    border:1px solid rgba(124,92,255,.4);background:rgba(124,92,255,.1);font-size:20px}
+
+  /* ─────────────── gallery ─────────────── */
+  .tabs{display:flex;gap:8px;overflow:hidden}
+  .tab{padding:6px 12px;border-radius:999px;font-size:11.5px;font-weight:650;background:var(--surface2);
+    border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .tab.on{background:#E9EDF6;color:#0A0B10;border-color:transparent}
+  .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;border-radius:16px;overflow:hidden;margin-top:2px}
+  .tile{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden}
+  .tile .vb{position:absolute;bottom:4px;right:5px;font-size:8px;font-weight:700;background:rgba(0,0,0,.55);
+    padding:1px 4px;border-radius:4px;color:#fff}
+  .tile .lk{position:absolute;top:4px;left:4px;font-size:8px;opacity:.85}
+  .p1{background:linear-gradient(150deg,#2b1b52,#7C5CFF 55%,#37E6C0)}
+  .p2{background:linear-gradient(150deg,#0d2b3a,#2a7d8c 60%,#b7e6c4)}
+  .p3{background:linear-gradient(150deg,#4a1d2b,#c2603f 55%,#f2c879)}
+  .p4{background:linear-gradient(150deg,#101a2e,#3d5a9e 60%,#a9c7ff)}
+  .p5{background:linear-gradient(150deg,#1b2a1b,#4b7a3a 60%,#d6e8a1)}
+  .p6{background:linear-gradient(150deg,#2a1a2e,#8a3f7a 55%,#ffc2e0)}
+  .p7{background:linear-gradient(150deg,#241f2b,#5c5470 55%,#c9c2d8)}
+  .p8{background:linear-gradient(150deg,#0b2530,#1e6f7a 55%,#7fd8d2)}
+  .p9{background:linear-gradient(150deg,#2b2b16,#8a8341 55%,#f0e6a8)}
+
+  /* ─────────────── viewer ─────────────── */
+  .viewer{position:absolute;inset:0;isolation:isolate;
+    display:flex;flex-direction:column;justify-content:space-between;padding:14px}
+  .viewer::before{content:"";position:absolute;inset:0;z-index:0;
+    background:radial-gradient(62% 42% at 28% 28%,rgba(124,92,255,.55),transparent 70%),
+               radial-gradient(52% 42% at 76% 62%,rgba(55,230,192,.38),transparent 70%),
+               linear-gradient(160deg,#1b1035,#0d2430 58%,#08181b)}
+  .viewer>.status,.viewer>.vtop,.viewer>.vsheet{position:relative;z-index:2}
+  .vtop{display:flex;justify-content:space-between;align-items:center;z-index:5}
+  .circle{width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.14);
+    display:grid;place-items:center;font-size:14px;color:#fff;backdrop-filter:blur(6px)}
+  .vsheet{background:rgba(15,17,22,.9);border:1px solid var(--line);border-radius:22px;padding:14px;
+    backdrop-filter:blur(18px)}
+  .vacts{display:flex;justify-content:space-between;margin-top:13px;padding:0 4px}
+  .vact{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:9px;color:var(--dim)}
+  .vact .b{width:38px;height:38px;border-radius:12px;background:rgba(255,255,255,.07);
+    border:1px solid rgba(255,255,255,.09);display:grid;place-items:center;font-size:15px}
+
+  /* ─────────────── lists ─────────────── */
+  .lrow{display:flex;align-items:center;gap:11px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+  .lrow:last-child{border-bottom:none}
+  .fic{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-size:10px;font-weight:800;
+    letter-spacing:.02em;background:var(--surface2);border:1px solid var(--line);flex:0 0 auto}
+  .fic.pdf{color:#FF7A8A;background:rgba(255,92,122,.12);border-color:rgba(255,92,122,.25)}
+  .fic.jpg{color:#9BE7C4;background:rgba(55,230,192,.1);border-color:rgba(55,230,192,.22)}
+  .fic.zip{color:#FFC773;background:rgba(255,199,115,.1);border-color:rgba(255,199,115,.22)}
+  .fic.mp4{color:#A9B8FF;background:rgba(124,140,255,.12);border-color:rgba(124,140,255,.25)}
+  .fic.key{color:#C9B6FF;background:rgba(124,92,255,.14);border-color:rgba(124,92,255,.3)}
+  .lname{flex:1;min-width:0}
+  .lname b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lname span{font-size:10px;color:var(--dim2)}
+  .prog{height:5px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden}
+  .prog i{display:block;height:100%;border-radius:999px;background:var(--grad)}
+  .prog i.warn{background:linear-gradient(90deg,#FFB15C,#FF7A5C)}
+  .toggle{width:38px;height:22px;border-radius:999px;background:rgba(255,255,255,.12);position:relative;flex:0 0 auto}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;
+    background:#fff;transition:none}
+  .toggle.on{background:var(--mint)}
+  .toggle.on::after{left:18px}
+  .sep{height:1px;background:var(--line);margin:2px 0}
+  .fab{position:absolute;right:18px;bottom:84px;width:52px;height:52px;border-radius:18px;background:var(--grad);
+    display:grid;place-items:center;font-size:24px;font-weight:300;color:#0A0B10;
+    box-shadow:0 16px 32px -12px rgba(124,92,255,.9)}
+  .crumbs{font-size:10.5px;color:var(--dim2);letter-spacing:.01em}
+  .crumbs b{color:var(--txt)}
+  .tl{position:relative;padding-left:16px}
+  .tl::before{content:"";position:absolute;left:4px;top:5px;bottom:6px;width:1px;background:var(--line2)}
+  .tl .it{position:relative;padding:0 0 11px}
+  .tl .it::before{content:"";position:absolute;left:-15px;top:4px;width:7px;height:7px;border-radius:50%;
+    background:var(--surface);border:1.5px solid var(--violet)}
+  .tl .it.done::before{background:var(--mint);border-color:var(--mint)}
+  .tl .it b{font-size:11px;font-weight:600;display:block}
+  .tl .it span{font-size:9.5px;color:var(--dim2)}
+  .note{font-size:10px;color:var(--dim2);line-height:1.5}
+  .link{font-size:11px;color:var(--mint);font-weight:600}
+  .url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;color:var(--dim);
+    background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:9px;padding:8px;
+    word-break:break-all;line-height:1.5}
+  .legend{display:flex;gap:12px;justify-content:center;font-size:9px;color:var(--dim2)}
+  footer{margin-top:64px;color:var(--dim2);font-size:12px;line-height:1.7;max-width:900px}
+  footer b{color:var(--dim)}
+  @media (max-width:520px){ .wrap{padding:32px 16px 64px} h1{font-size:26px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#07080B" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>
+      </svg>
+    </div>
+    <div>
+      <h1>MeshVault — шифрованный «комбайн»</h1>
+      <p class="sub">Визуальный макет v0.1 к документу <code>docs/meshvault/README.md</code>. Тёмная тема, без реального блюра
+      (только градиенты и 1 px-бордеры — дешёво для GPU на T606). Градиентные плитки имитируют фото:
+      в реальном приложении здесь расшифрованные превью из ваших облаков.</p>
+    </div>
+  </header>
+
+  <div class="tokenbar">
+    <div class="token"><span class="sw" style="background:#07080B"></span><b>#07080B</b> фон</div>
+    <div class="token"><span class="sw" style="background:#15181F"></span><b>#15181F</b> поверхность</div>
+    <div class="token"><span class="sw" style="background:#7C5CFF"></span><b>#7C5CFF</b> акцент</div>
+    <div class="token"><span class="sw" style="background:#37E6C0"></span><b>#37E6C0</b> E2E / успех</div>
+    <div class="token"><span class="sw" style="background:#FF5C7A"></span><b>#FF5C7A</b> опасное</div>
+    <div class="token"><span class="sw" style="background:#8A93A6"></span><b>#8A93A6</b> вторичный текст</div>
+    <div class="token">радиусы <b>12 / 18 / 26 / 32</b></div>
+    <div class="token">сетка <b>8 dp</b> · типографика <b>11 / 13 / 15 / 22 / 32</b></div>
+  </div>
+
+  <div class="grid">
+
+    <!-- 1. UNLOCK ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad" style="padding-top:6px">
+          <div class="locktop">
+            <div class="bigmark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#07080B" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>
+              </svg>
+            </div>
+            <div style="text-align:center">
+              <div class="h1" style="font-size:21px">MeshVault</div>
+              <div class="small" style="margin-top:3px">Личный сейф · 12,4 ГБ зашифровано</div>
+            </div>
+            <div class="dots"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></div>
+            <div class="tiny" style="letter-spacing:.06em">ВВЕДИТЕ PIN</div>
+          </div>
+
+          <div class="keypad">
+            <div class="key"><b>1</b><span></span></div>
+            <div class="key"><b>2</b><span>ABC</span></div>
+            <div class="key"><b>3</b><span>DEF</span></div>
+            <div class="key"><b>4</b><span>GHI</span></div>
+            <div class="key"><b>5</b><span>JKL</span></div>
+            <div class="key"><b>6</b><span>MNO</span></div>
+            <div class="key"><b>7</b><span>PQRS</span></div>
+            <div class="key"><b>8</b><span>TUV</span></div>
+            <div class="key"><b>9</b><span>WXYZ</span></div>
+            <div class="key blank"></div>
+            <div class="key"><b>0</b><span></span></div>
+            <div class="key"><b style="font-size:16px">⌫</b><span></span></div>
+          </div>
+
+          <div class="finger">☝</div>
+          <div class="tiny" style="text-align:center;padding-bottom:6px">
+            Забыли PIN? <span class="link">Ключ восстановления</span>
+          </div>
+        </div>
+      </div></div>
+      <div class="cap"><b>1 · Экран разблокировки</b><span>PIN-пад 4×3 (таргет 56 dp), отпечаток через Keystore CryptoObject.
+      Ничего не подсказывает о содержимом. Ложный и паник-PIN вводятся здесь же — визуально неотличимо.</span></div>
+    </div>
+
+    <!-- 2. HOME ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad">
+          <div class="between">
+            <div>
+              <div class="tiny" style="letter-spacing:.08em">ВАШ СЕЙФ</div>
+              <div class="h1">Хранилище</div>
+            </div>
+            <div class="avatar">АК</div>
+          </div>
+
+          <div class="card soft">
+            <div class="between" style="margin-bottom:9px">
+              <div>
+                <div class="tiny">ЗАШИФРОВАНО</div>
+                <div style="font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.1">12,4 ГБ</div>
+              </div>
+              <div class="chip e2e"><span class="dot"></span>E2E · 2 копии</div>
+            </div>
+            <div class="prog"><i style="width:62%"></i></div>
+            <div class="between" style="margin-top:7px">
+              <div class="tiny">4 812 файлов · 1 204 фото · 96 видео</div>
+              <div class="tiny">синк 2 мин назад</div>
+            </div>
+          </div>
+
+          <div class="row" style="gap:8px">
+            <div class="card" style="flex:1;padding:11px 9px;text-align:center">
+              <div style="font-size:17px">🖼</div><div class="tiny" style="margin-top:4px;color:#cfd5e6">Фото</div></div>
+            <div class="card" style="flex:1;padding:11px 9px;text-align:center">
+              <div style="font-size:17px">📁</div><div class="tiny" style="margin-top:4px;color:#cfd5e6">Файлы</div></div>
+            <div class="card" style="flex:1;padding:11px 9px;text-align:center">
+              <div style="font-size:17px">🗒</div><div class="tiny" style="margin-top:4px;color:#cfd5e6">Заметки</div></div>
+            <div class="card" style="flex:1;padding:11px 9px;text-align:center">
+              <div style="font-size:17px">🔑</div><div class="tiny" style="margin-top:4px;color:#cfd5e6">Пароли</div></div>
+          </div>
+
+          <div class="between"><div class="h2" style="font-size:12.5px">Недавние</div><div class="link">Все</div></div>
+          <div class="card" style="padding:4px 12px">
+            <div class="lrow">
+              <div class="fic jpg">IMG</div>
+              <div class="lname"><b>IMG_2041.heic</b><span>Сегодня · 4,2 МБ · 2 копии</span></div>
+              <span class="badge">Drive</span><span class="badge">Mega</span>
+            </div>
+            <div class="lrow">
+              <div class="fic pdf">PDF</div>
+              <div class="lname"><b>Договор_2026.pdf</b><span>Вчера · 1,1 МБ · 3 копии</span></div>
+              <span class="badge">+2</span>
+            </div>
+            <div class="lrow">
+              <div class="fic mp4">MP4</div>
+              <div class="lname"><b>Отпуск_Тбилиси.mp4</b><span>12 дек · 842 МБ · архив</span></div>
+              <span class="badge">TB</span>
+            </div>
+          </div>
+        </div>
+        <div class="nav">
+          <a class="on" href="#"><span class="ic">▣</span>Сейф</a>
+          <a href="#"><span class="ic">▤</span>Галерея</a>
+          <a href="#"><span class="ic">⟳</span>Синк</a>
+          <a href="#"><span class="ic">⚙</span>Ещё</a>
+        </div>
+      </div></div>
+      <div class="cap"><b>2 · Главный экран</b><span>Сразу видно главное: сколько зашифровано, сколько копий и где.
+      Никаких «облачных» логотипов на первом плане — только бейджи провайдеров у файлов.</span></div>
+    </div>
+
+    <!-- 3. GALLERY ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad" style="gap:11px">
+          <div class="between">
+            <div class="h1">Галерея</div>
+            <div class="chip e2e">🔒 E2E</div>
+          </div>
+          <div class="tabs">
+            <div class="tab on">Все</div><div class="tab">Фото</div><div class="tab">Видео</div><div class="tab">Альбомы</div>
+          </div>
+          <div class="between"><div class="tiny" style="letter-spacing:.08em">СЕГОДНЯ · 4</div><div class="tiny">выбрать</div></div>
+          <div class="gal">
+            <div class="tile p1"><span class="lk">🔒</span></div>
+            <div class="tile p2"><span class="lk">🔒</span></div>
+            <div class="tile p3"><span class="vb">0:42</span></div>
+            <div class="tile p4"><span class="lk">🔒</span></div>
+            <div class="tile p5"><span class="lk">🔒</span></div>
+            <div class="tile p6"><span class="lk">🔒</span></div>
+          </div>
+          <div class="tiny" style="letter-spacing:.08em">ВЧЕРА · 12</div>
+          <div class="gal">
+            <div class="tile p7"></div>
+            <div class="tile p8"><span class="vb">1:18</span></div>
+            <div class="tile p9"></div>
+            <div class="tile p3"></div>
+            <div class="tile p1"></div>
+            <div class="tile p5"></div>
+          </div>
+        </div>
+        <div class="nav">
+          <a href="#"><span class="ic">▣</span>Сейф</a>
+          <a class="on" href="#"><span class="ic">▤</span>Галерея</a>
+          <a href="#"><span class="ic">⟳</span>Синк</a>
+          <a href="#"><span class="ic">⚙</span>Ещё</a>
+        </div>
+      </div></div>
+      <div class="cap"><b>3 · Галерея</b><span>Таймлайн из локального шифрованного индекса (Paging 3), превью расшифровываются
+      по одному в память. Бейдж 🔒 — «скрытый альбом», он не попадает ни в системную галерею, ни в бэкап.</span></div>
+    </div>
+
+    <!-- 4. VIEWER ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="viewer">
+          <div class="status" style="padding:6px 4px 0;color:#cfd5e6"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="vtop">
+            <div class="circle">‹</div>
+            <div class="row" style="gap:6px">
+              <div class="chip e2e" style="background:rgba(55,230,192,.14);color:#9BF3DF">🔒 расшифровано локально</div>
+              <div class="circle">⋯</div>
+            </div>
+          </div>
+          <div class="vsheet">
+            <div class="between">
+              <div>
+                <div style="font-size:13.5px;font-weight:650">IMG_2041.heic</div>
+                <div class="tiny" style="margin-top:3px">4,2 МБ · 4032×3024 · 31 дек 2026, 09:12</div>
+              </div>
+              <div class="chip">2 копии</div>
+            </div>
+            <div class="sep" style="margin:11px 0 9px"></div>
+            <div class="between" style="font-size:10px;color:var(--dim2)">
+              <span>📍 GPS скрыт</span><span>Drive + Mega</span><span>версия 1</span>
+            </div>
+            <div class="vacts">
+              <div class="vact"><div class="b">⇪</div>Поделиться</div>
+              <div class="vact"><div class="b">★</div>В избранное</div>
+              <div class="vact"><div class="b">⤓</div>Экспорт</div>
+              <div class="vact"><div class="b">ⓘ</div>Инфо</div>
+              <div class="vact"><div class="b" style="color:#FF8FA3">🗑</div>Удалить</div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <div class="cap"><b>4 · Просмотр фото</b><span>Просмотр — только в памяти, EXIF скрыт по умолчанию, GPS не уходит никуда.
+      Чип «расшифровано локально» объясняет модель безопасности без технического жаргона.</span></div>
+    </div>
+
+    <!-- 5. FILES ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad">
+          <div class="between">
+            <div class="h1" style="font-size:21px">Файлы</div>
+            <div class="chip">⇅ 3 в очереди</div>
+          </div>
+          <div class="crumbs">Сейф / <b>Документы</b></div>
+          <div class="card" style="padding:4px 12px">
+            <div class="lrow">
+              <div class="fic pdf">PDF</div>
+              <div class="lname"><b>Договор_2026.pdf</b><span>1,1 МБ · изменён вчера</span></div>
+              <span class="badge">D</span><span class="badge">M</span><span class="badge">TB</span>
+            </div>
+            <div class="lrow">
+              <div class="fic zip">ZIP</div>
+              <div class="lname"><b>Архив_фото_2025.zip</b><span>6,8 ГБ · 3 тома · TB + B2</span></div>
+              <span class="badge">TB</span><span class="badge">S3</span>
+            </div>
+            <div class="lrow">
+              <div class="fic">DOC</div>
+              <div class="lname"><b>Резюме.docx</b><span>84 КБ · 2 версии</span></div>
+              <span class="badge">2v</span>
+            </div>
+            <div class="lrow">
+              <div class="fic key">KEY</div>
+              <div class="lname"><b>Ключи_резерв.txt</b><span>1,2 КБ · в архиве</span></div>
+              <span class="badge bad" style="color:#FFC773">⚠</span>
+            </div>
+          </div>
+          <div class="between"><div class="h2" style="font-size:12.5px">Папки</div><div class="tiny">по размеру</div></div>
+          <div class="row" style="gap:8px">
+            <div class="card" style="flex:1;padding:10px"><div class="tiny">📷 Фото</div><div style="font-size:12px;font-weight:650;margin-top:4px">8,1 ГБ</div></div>
+            <div class="card" style="flex:1;padding:10px"><div class="tiny">🎬 Видео</div><div style="font-size:12px;font-weight:650;margin-top:4px">3,2 ГБ</div></div>
+            <div class="card" style="flex:1;padding:10px"><div class="tiny">🗂 Работа</div><div style="font-size:12px;font-weight:650;margin-top:4px">1,1 ГБ</div></div>
+          </div>
+          <div class="card" style="background:rgba(255,199,115,.08);border-color:rgba(255,199,115,.22)">
+            <div class="row"><span style="color:#FFC773">⚠</span>
+              <div class="note" style="color:#E7D6BC">Mega: свободно 3%, TeraBox — <b>β</b>. Политика переключит новые файлы на Drive и S3.</div>
+            </div>
+          </div>
+        </div>
+        <div class="fab">＋</div>
+        <div class="nav">
+          <a class="on" href="#"><span class="ic">▣</span>Сейф</a>
+          <a href="#"><span class="ic">▤</span>Галерея</a>
+          <a href="#"><span class="ic">⟳</span>Синк</a>
+          <a href="#"><span class="ic">⚙</span>Ещё</a>
+        </div>
+      </div></div>
+      <div class="cap"><b>5 · Файлы</b><span>Бейджи D/M/TB/S3 — где лежат копии. Предупреждения про квоты появляются заранее,
+      а не в момент отказа загрузки. Тома (для лимита 4 ГБ у TeraBox) выглядят как один файл.</span></div>
+    </div>
+
+    <!-- 6. SYNC ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad">
+          <div class="between">
+            <div><div class="tiny" style="letter-spacing:.08em">ДВИЖОК</div><div class="h1" style="font-size:22px">Синхронизация</div></div>
+            <div class="chip"><span class="dot"></span>идёт · 68%</div>
+          </div>
+
+          <div class="card">
+            <div class="between"><div class="row"><span class="dot"></span><div><div style="font-size:12.5px;font-weight:650">Google Drive</div><div class="tiny">9,1 / 15 ГБ · дельта</div></div></div><span class="badge">основное</span></div>
+            <div class="prog" style="margin-top:9px"><i style="width:61%"></i></div>
+          </div>
+
+          <div class="card">
+            <div class="between"><div class="row"><span class="dot warn"></span><div><div style="font-size:12.5px;font-weight:650">MEGA</div><div class="tiny">19,4 / 20 ГБ · трафик 0,8 ГБ</div></div></div><span class="badge">мало места</span></div>
+            <div class="prog" style="margin-top:9px"><i class="warn" style="width:97%"></i></div>
+          </div>
+
+          <div class="card">
+            <div class="between"><div class="row"><span class="dot warn"></span><div><div style="font-size:12.5px;font-weight:650">TeraBox <span class="badge" style="color:#FFC773;border-color:rgba(255,199,115,.35)">β</span></div><div class="tiny">260 ГБ / 1 ТБ · только архив</div></div></div><span class="badge">неофиц. API</span></div>
+            <div class="prog" style="margin-top:9px"><i style="width:26%"></i></div>
+          </div>
+
+          <div class="between"><div class="h2" style="font-size:12.5px">Политика размещения</div><div class="link">изменить</div></div>
+          <div class="card soft" style="padding:11px">
+            <div class="between">
+              <div><div style="font-size:12px;font-weight:650">Зеркало ×2</div><div class="tiny" style="margin-top:2px">каждый файл в 2 разных облаках</div></div>
+              <div class="chip e2e" style="color:#9BF3DF">рекомендуется</div>
+            </div>
+          </div>
+
+          <div class="h2" style="font-size:12.5px">Последние операции</div>
+          <div class="tl">
+            <div class="it done"><b>4 файла выгружены в Drive</b><span>09:38 · 12,4 МБ · 2,1 с</span></div>
+            <div class="it done"><b>Слияние: 1 версия файла</b><span>09:36 · правка с планшета</span></div>
+          </div>
+        </div>
+        <div class="nav">
+          <a href="#"><span class="ic">▣</span>Сейф</a>
+          <a href="#"><span class="ic">▤</span>Галерея</a>
+          <a class="on" href="#"><span class="ic">⟳</span>Синк</a>
+          <a href="#"><span class="ic">⚙</span>Ещё</a>
+        </div>
+      </div></div>
+      <div class="cap"><b>6 · Синхронизация</b><span>Три облака = три разных риска, и это показано честно: β-провайдер,
+      почти полная квота Mega, ограничение «медиа только по Wi-Fi». Журнал операций — из локального лога, без телеметрии.</span></div>
+    </div>
+
+    <!-- 7. SECURITY ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad">
+          <div class="h1" style="font-size:22px">Безопасность</div>
+          <div class="card" style="padding:4px 12px">
+            <div class="lrow"><div class="fic jpg" style="color:#9BF3DF">☝</div><div class="lname"><b>Биометрия</b><span>Keystore · StrongBox нет</span></div><div class="toggle on"></div></div>
+            <div class="lrow"><div class="fic">👁</div><div class="lname"><b>Скрывать превью в задачах</b><span>FLAG_SECURE</span></div><div class="toggle on"></div></div>
+            <div class="lrow"><div class="fic">⛔</div><div class="lname"><b>Блокировать скриншоты</b><span>во всём приложении</span></div><div class="toggle on"></div></div>
+            <div class="lrow"><div class="fic key">🅿</div><div class="lname"><b>Ложный PIN</b><span>открывает второй сейф</span></div><div class="toggle on"></div></div>
+            <div class="lrow"><div class="fic" style="color:#FF8FA3;background:rgba(255,92,122,.1);border-color:rgba(255,92,122,.25)">!</div><div class="lname"><b>Паник-PIN</b><span>стирает ключи безвозвратно</span></div><div class="toggle"></div></div>
+            <div class="lrow"><div class="fic">⏱</div><div class="lname"><b>Автоблокировка</b><span>через 30 секунд</span></div><span class="tiny">30 с ›</span></div>
+          </div>
+
+          <div class="between"><div class="h2" style="font-size:12.5px">Устройства</div><div class="link">пейринг по QR</div></div>
+          <div class="card" style="padding:4px 12px">
+            <div class="lrow"><div class="fic">📱</div><div class="lname"><b>Tecno Spark Go</b><span>это устройство · 2 мин назад</span></div><span class="badge">active</span></div>
+            <div class="lrow"><div class="fic">💻</div><div class="lname"><b>Pixel 7</b><span>список устройств</span></div><span class="badge">active</span></div>
+            <div class="lrow"><div class="fic" style="opacity:.6">🖥</div><div class="lname" style="opacity:.6"><b>Старый ноутбук</b><span>отозвано 12 дек</span></div><span class="badge">revoked</span></div>
+          </div>
+
+          <div class="card" style="background:rgba(55,230,192,.07);border-color:rgba(55,230,192,.22)">
+            <div class="between"><div><div style="font-size:12px;font-weight:650;color:#9BF3DF">Ключ восстановления</div>
+              <div class="tiny" style="margin-top:2px">24 слова · проверен 3 янв</div></div><div class="link">показать</div></div>
+          </div>
+        </div>
+        <div class="nav">
+          <a href="#"><span class="ic">▣</span>Сейф</a>
+          <a href="#"><span class="ic">▤</span>Галерея</a>
+          <a href="#"><span class="ic">⟳</span>Синк</a>
+          <a class="on" href="#"><span class="ic">⚙</span>Ещё</a>
+        </div>
+      </div></div>
+      <div class="cap"><b>7 · Безопасность</b><span>Стелс-функции — тумблерами, с честными подписями («безвозвратно»).
+      Паник-PIN по умолчанию выключен: включение требует двойного подтверждения.</span></div>
+    </div>
+
+    <!-- 8. SHARE ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body pad">
+          <div class="between">
+            <div class="h1" style="font-size:21px">Поделиться</div>
+            <div class="circle" style="background:var(--surface2);color:var(--dim)">✕</div>
+          </div>
+          <div class="card soft" style="padding:12px">
+            <div class="row"><div class="fic jpg">IMG</div>
+              <div class="lname"><b>IMG_2041.heic</b><span>4,2 МБ · только чтение</span></div></div>
+          </div>
+          <div class="h2" style="font-size:12.5px">Ссылка</div>
+          <div class="url">meshvault.link/s/<wbr>7f3a91c2<wbr>#k=9F2K-7QW3-…-Z8</div>
+          <div class="note">🔑 Ключ расшифровки находится после «#» — эта часть не отправляется на сервер и не попадает
+          в логи. Без ключа ссылка бесполезна.</div>
+          <div class="card" style="padding:4px 12px">
+            <div class="lrow"><div class="fic">🔒</div><div class="lname"><b>Пароль на ссылку</b><span>Argon2id поверх ключа</span></div><div class="toggle on"></div></div>
+            <div class="lrow"><div class="fic">⏳</div><div class="lname"><b>Срок жизни</b><span>автоудаление</span></div><span class="tiny">7 дней ›</span></div>
+            <div class="lrow"><div class="fic">⤓</div><div class="lname"><b>Лимит скачиваний</b><span>после — ссылка мертва</span></div><span class="tiny">10 ›</span></div>
+          </div>
+          <div class="btn" style="margin-top:auto">Скопировать ссылку</div>
+          <div class="note" style="text-align:center;margin-bottom:6px">Отзыв ссылки не отменяет уже скачанное —
+          об этом предупреждаем прямо здесь.</div>
+        </div>
+      </div></div>
+      <div class="cap"><b>8 · Зашифрованный шаринг</b><span>Ключ в <code>#fragment</code>, пароль, срок, лимит.
+      Минимум текста — максимум понятности, что именно защищено, а что нет.</span></div>
+    </div>
+
+    <!-- 9. ONBOARDING ───────────────────────────────────────────── -->
+    <div class="cell">
+      <div class="phone"><div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="body" style="padding-top:22px">
+          <div style="height:128px;display:grid;place-items:center">
+            <div style="position:relative;width:124px;height:124px;display:grid;place-items:center">
+              <div style="position:absolute;width:124px;height:124px;border-radius:50%;border:1px solid rgba(255,255,255,.10)"></div>
+              <div style="position:absolute;width:94px;height:94px;border-radius:50%;border:1px solid rgba(255,255,255,.14)"></div>
+              <div style="position:absolute;width:66px;height:66px;border-radius:50%;border:1px solid rgba(255,255,255,.18)"></div>
+              <div class="bigmark" style="width:54px;height:54px;border-radius:18px">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#07080B" stroke-width="2.3" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/></svg>
+              </div>
+            </div>
+          </div>
+          <div style="text-align:center">
+            <div class="h1" style="font-size:23px">Ваши облака.<br>Ваши ключи.</div>
+            <div class="small" style="margin-top:8px;line-height:1.6">Мы не храним ваши файлы и не знаем пароль.
+            Данные лежат в облаках, которые у вас уже есть.</div>
+          </div>
+          <div class="card" style="padding:6px 12px;margin-top:2px">
+            <div class="lrow"><div class="fic jpg" style="color:#9BF3DF">D</div><div class="lname"><b>Google Drive</b><span>15 ГБ · подключён</span></div><span class="badge" style="color:#9BF3DF">✓</span></div>
+            <div class="lrow"><div class="fic">M</div><div class="lname"><b>MEGA</b><span>~20 ГБ · подключить</span></div><span class="badge">›</span></div>
+            <div class="lrow"><div class="fic zip">TB</div><div class="lname"><b>TeraBox</b><span>1 ТБ · β, только архив</span></div><span class="badge" style="color:#FFC773">β</span></div>
+            <div class="lrow"><div class="fic">☁</div><div class="lname"><b>WebDAV / S3</b><span>Яндекс.Диск, Nextcloud, B2</span></div><span class="badge">›</span></div>
+          </div>
+          <div style="margin-top:auto;padding-bottom:18px">
+            <div class="btn">Продолжить</div>
+          </div>
+        </div>
+      </div></div>
+      <div class="cap"><b>9 · Онбординг</b><span>Главный оффер в одной фразе: не «мы даём 1 ТБ», а «у вас уже есть облака —
+      мы делаем их приватными». TeraBox сразу помечен β, без сюрпризов потом.</span></div>
+    </div>
+
+  </div>
+
+  <footer>
+    <b>Почему макет выглядит именно так.</b> Никакого реального размытия и параллакса: на Unisoc T606
+    `blur` съедает кадры и батарею. «Стекло» сделано градиентными подложками с 1 px-бордером — визуально
+    дорого, по GPU бесплатно. Радиусы крупные (18–32), поэтому даже простые карточки выглядят «дорого».
+    Акцентный градиент используется только для действий и статусов — не для украшения.
+    <br><br>
+    <b>Что важно не потерять в реализации:</b> тёмная тема — единственная в v1 (динамический цвет отключён);
+    все таргеты ≥ 48 dp; нижняя навигация — 4 пункта, без «пятого всего»; ни одного диалога
+    «выберите версию файла» (конфликт = два объекта в списке); всё, что связано с ключами, — только
+    по явному действию и с текстом «это необратимо».
+  </footer>
+</div>
+</body>
+</html>
