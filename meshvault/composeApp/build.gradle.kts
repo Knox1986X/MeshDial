@@ -23,6 +23,11 @@ kotlin {
         // живёт в одном общем source set. Различается только точка входа и путь к данным.
         val jvmShared by creating {
             dependsOn(commonMain)
+            dependencies {
+                // Argon2id: чистый Java, одинаково работает на Android и на десктопной JVM.
+                // Native-вариант (libsodium) — оптимизация на потом, формат от этого не меняется.
+                implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+            }
         }
         val androidMain by getting {
             dependsOn(jvmShared)
@@ -64,7 +69,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.2.0"
         vectorDrawables.useSupportLibrary = false
     }
 

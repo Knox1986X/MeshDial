@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write  # временно: на падении CI коммитит лог Gradle в ci-logs/
 
 defaults:
   run:
@@ -37,7 +37,21 @@ jobs:
           packages: 'platforms;android-34 build-tools;34.0.0'
       - run: chmod +x gradlew
       - name: Run vault engine tests
-        run: ./gradlew :composeApp:desktopTest --console=plain --stacktrace
+        run: |
+          set +e
+          ./gradlew :composeApp:desktopTest --console=plain --stacktrace > /tmp/gradle.log 2>&1
+          status=$?
+          tail -n 120 /tmp/gradle.log
+          if [ $status -ne 0 ]; then
+            mkdir -p ../ci-logs && cp /tmp/gradle.log ../ci-logs/engine-tests.log
+            cd ..
+            git config user.name "meshvault-ci"
+            git config user.email "ci@meshvault.local"
+            git add ci-logs/engine-tests.log
+            git commit -q -m "ci: gradle log for engine-tests" || true
+            git push -q origin HEAD:${GITHUB_REF_NAME} || true
+            exit $status
+          fi
       - name: Upload test report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -61,7 +75,21 @@ jobs:
           packages: 'platforms;android-34 build-tools;34.0.0'
       - run: chmod +x gradlew
       - name: Assemble debug APK
-        run: ./gradlew :composeApp:assembleDebug --console=plain --stacktrace
+        run: |
+          set +e
+          ./gradlew :composeApp:assembleDebug --console=plain --stacktrace > /tmp/gradle.log 2>&1
+          status=$?
+          tail -n 120 /tmp/gradle.log
+          if [ $status -ne 0 ]; then
+            mkdir -p ../ci-logs && cp /tmp/gradle.log ../ci-logs/android.log
+            cd ..
+            git config user.name "meshvault-ci"
+            git config user.email "ci@meshvault.local"
+            git add ci-logs/android.log
+            git commit -q -m "ci: gradle log for android" || true
+            git push -q origin HEAD:${GITHUB_REF_NAME} || true
+            exit $status
+          fi
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -84,7 +112,21 @@ jobs:
           packages: 'platforms;android-34 build-tools;34.0.0'
       - run: chmod +x gradlew
       - name: Build portable app image
-        run: ./gradlew :composeApp:createDistributable --console=plain --stacktrace
+        run: |
+          set +e
+          ./gradlew :composeApp:createDistributable --console=plain --stacktrace > /tmp/gradle.log 2>&1
+          status=$?
+          tail -n 120 /tmp/gradle.log
+          if [ $status -ne 0 ]; then
+            mkdir -p ../ci-logs && cp /tmp/gradle.log ../ci-logs/linux.log
+            cd ..
+            git config user.name "meshvault-ci"
+            git config user.email "ci@meshvault.local"
+            git add ci-logs/linux.log
+            git commit -q -m "ci: gradle log for linux" || true
+            git push -q origin HEAD:${GITHUB_REF_NAME} || true
+            exit $status
+          fi
       - name: Build .deb (best effort)
         continue-on-error: true
         run: ./gradlew :composeApp:packageDeb --console=plain
@@ -115,7 +157,21 @@ jobs:
         with:
           packages: 'platforms;android-34 build-tools;34.0.0'
       - name: Build portable app image
-        run: ./gradlew.bat :composeApp:createDistributable --console=plain --stacktrace
+        run: |
+          set +e
+          ./gradlew.bat :composeApp:createDistributable --console=plain --stacktrace > /tmp/gradle.log 2>&1
+          status=$?
+          tail -n 120 /tmp/gradle.log
+          if [ $status -ne 0 ]; then
+            mkdir -p ../ci-logs && cp /tmp/gradle.log ../ci-logs/windows.log
+            cd ..
+            git config user.name "meshvault-ci"
+            git config user.email "ci@meshvault.local"
+            git add ci-logs/windows.log
+            git commit -q -m "ci: gradle log for windows" || true
+            git push -q origin HEAD:${GITHUB_REF_NAME} || true
+            exit $status
+          fi
       - name: Upload portable build
         uses: actions/upload-artifact@v4
         with:

@@ -1,67 +1,131 @@
 package com.meshvault.app.core
 
 import java.io.File
-import java.util.Base64
 
 /**
- * Локальный сейф на диске (v0 формата — см. docs/meshvault/crypto.md, раздел «формат»).
+ * Локальный сейф v1.
  *
- *   <dataDir>/vault/header.json  — открытый заголовок: версия, KDF, соль, проверочный блок
- *   <dataDir>/vault/items.bin    — AES-256-GCM(json-подобный список записей)
+ *   <dataDir>/vault/header.json            открытый заголовок: KDF, параметры, соль, check
+ *   <dataDir>/vault/manifest.bin          AES-256-GCM(K_meta): список записей и адреса чанков
+ *   <dataDir>/vault/blobs/<2>/<addr>.bin  шифрованные чанки по 1 МиБ
+ *   <dataDir>/vault/thumbs/<2>/<addr>.bin шифрованные превью
  *
- * В заголовке нет ни PIN, ни ключа: он нужен, чтобы найти соль и проверить кандидат-ключ.
- * Записи пишутся атомарно (tmp + rename), чтобы обрыв не оставил полуфайл.
+ * Записи и манифест пишутся атомарно (tmp + rename). Ключи живут только в памяти сессии.
  */
-class VaultStore(private val root: File = File(AppEnv.dataDir, "vault")) {
+data class KdfParams(
+    val memoryKiB: Int = 16 * 1024,
+    val iterations: Int = 3,
+    val parallelism: Int = 1,
+    val salt: ByteArray = ByteArray(0),
+) {
+    companion object {
+        fun fresh() = KdfParams(salt = Crypto.randomBytes(16))
+    }
+}
+
+internal class Keys(
+    private val content: ByteArray,
+    val meta: ByteArray,
+    private val addr: ByteArray,
+    private val thumb: ByteArray,
+) {
+    fun address(plain: ByteArray): String = Crypto.address(addr, plain)
+
+    fun sealChunk(address: String, plain: ByteArray): ByteArray =
+        Crypto.sealByAddress(content, address, plain)
+
+    fun openChunk(address: String, sealed: ByteArray): ByteArray =
+        Crypto.openByAddress(content, address, sealed)
+
+    fun sealThumb(address: String, plain: ByteArray): ByteArray =
+        Crypto.sealByAddress(thumb, address, plain)
+
+    fun openThumb(address: String, sealed: ByteArray): ByteArray =
+        Crypto.openByAddress(thumb, address, sealed)
+
+    fun wipe() {
+        content.fill(0)
+        meta.fill(0)
+        addr.fill(0)
+        thumb.fill(0)
+    }
+
+    companion object {
+        fun derive(master: ByteArray) = Keys(
+            content = Crypto.hkdf(master, "meshvault/v1/content", 32),
+            meta = Crypto.hkdf(master, "meshvault/v1/meta", 32),
+            addr = Crypto.hkdf(master, "meshvault/v1/addr", 32),
+            thumb = Crypto.hkdf(master, "meshvault/v1/thumb", 32),
+        )
+    }
+}
+
+data class VaultStats(val files: Int, val blobs: Int, val bytes: Long)
+
+class VaultStore(
+    private val root: File = File(AppEnv.dataDir, "vault"),
+    private val kdf: KdfParams = KdfParams.fresh(),
+) {
 
     private val headerFile = File(root, "header.json")
-    private val itemsFile = File(root, "items.bin")
+    private val manifestFile = File(root, "manifest.bin")
+    private val blobsDir = File(root, "blobs")
+    private val thumbsDir = File(root, "thumbs")
 
     fun exists(): Boolean = headerFile.exists()
 
     fun location(): String = root.absolutePath
 
-    fun headerSummary(): String = if (exists()) headerFile.readText().replace("\n", "") else "сейф не создан"
+    fun headerSummary(): String = if (exists()) headerFile.readText().trim() else "сейф не создан"
 
     fun create(pin: String): VaultSession {
         require(pin.length >= MIN_PIN) { "PIN должен быть не короче $MIN_PIN цифр" }
         root.mkdirs()
-        val salt = Crypto.randomBytes(16)
-        val key = Crypto.deriveKey(pin, salt, Crypto.DEFAULT_ITERATIONS)
-        val check = Crypto.seal(key, CHECK_PLAINTEXT.encodeToByteArray())
+        blobsDir.mkdirs()
+        thumbsDir.mkdirs()
+
+        val salt = if (kdf.salt.isNotEmpty()) kdf.salt else Crypto.randomBytes(16)
+        val master = Crypto.argon2id(pin, salt, kdf.memoryKiB, kdf.iterations, kdf.parallelism)
+        val keys = Keys.derive(master)
+        master.fill(0)
+
+        val check = Crypto.seal(keys.meta, CHECK_PLAINTEXT.encodeToByteArray())
         val header = buildString {
-            append("{\"v\":1,\"kdf\":\"").append(Crypto.KDF_NAME).append("\",")
-            append("\"iter\":").append(Crypto.DEFAULT_ITERATIONS).append(',')
-            append("\"salt\":\"").append(salt.b64()).append("\",")
-            append("\"check\":\"").append(check.b64()).append("\"}")
+            append("{\"v\":2,\"kdf\":\"").append(Crypto.ARGON2).append("\",")
+            append("\"m\":").append(kdf.memoryKiB).append(',')
+            append("\"t\":").append(kdf.iterations).append(',')
+            append("\"p\":").append(kdf.parallelism).append(',')
+            append("\"salt\":\"").append(Crypto.b64(salt)).append("\",")
+            append("\"check\":\"").append(Crypto.b64(check)).append("\"}")
         }
         writeAtomic(headerFile, header.encodeToByteArray())
-        writeAtomic(itemsFile, Crypto.seal(key, "".encodeToByteArray()))
-        return VaultSession(root, key)
+        writeAtomic(manifestFile, Crypto.seal(keys.meta, "".encodeToByteArray()))
+        return VaultSession(root, keys)
     }
 
     fun unlock(pin: String): VaultSession? {
         if (!exists()) return null
         val header = headerFile.readText()
-        val salt = header.field("salt").unb64()
-        val iterations = header.field("iter").toIntOrNull() ?: Crypto.DEFAULT_ITERATIONS
-        val key = Crypto.deriveKey(pin, salt, iterations)
-        return try {
-            Crypto.open(key, header.field("check").unb64())
-            VaultSession(root, key)
-        } catch (t: Throwable) {
-            key.fill(0)
-            null
+        val salt = header.field("salt").let(Crypto::unb64)
+        val master = when (header.field("kdf")) {
+            Crypto.ARGON2 -> Crypto.argon2id(
+                pin,
+                salt,
+                header.field("m").toIntOrNull() ?: 16384,
+                header.field("t").toIntOrNull() ?: 3,
+                header.field("p").toIntOrNull() ?: 1,
+            )
+            // Совместимость с сейфами, созданными первой сборкой.
+            else -> Crypto.pbkdf2(pin, salt, header.field("iter").toIntOrNull() ?: 200_000)
         }
-    }
-
-    private fun writeAtomic(target: File, data: ByteArray) {
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.writeBytes(data)
-        if (target.exists() && !target.delete()) tmp.delete()
-        if (!tmp.renameTo(target)) {
-            target.writeBytes(data)
-            tmp.delete()
+        val keys = Keys.derive(master)
+        master.fill(0)
+        return try {
+            Crypto.open(keys.meta, header.field("check").let(Crypto::unb64))
+            VaultSession(root, keys)
+        } catch (t: Throwable) {
+            keys.wipe()
+            null
         }
     }
 
@@ -71,74 +135,207 @@ class VaultStore(private val root: File = File(AppEnv.dataDir, "vault")) {
     }
 }
 
-/** Открытая сессия: держит ключ в памяти и умеет читать/писать записи. */
-class VaultSession internal constructor(private val root: File, private val key: ByteArray) {
+/** Открытая сессия: ключи в памяти, работа с манифестом и блобами. */
+class VaultSession internal constructor(private val root: File, private val keys: Keys) {
 
-    private val itemsFile = File(root, "items.bin")
+    private val manifestFile = File(root, "manifest.bin")
+    private val blobsDir = File(root, "blobs")
+    private val thumbsDir = File(root, "thumbs")
 
-    fun items(): List<VaultItem> = decode(String(Crypto.open(key, itemsFile.readBytes())))
+    // ── чтение ─────────────────────────────────────────────────────────────
 
-    fun add(title: String, kind: VaultKind, sizeText: String = "—"): VaultItem {
-        val item = VaultItem(
-            id = Crypto.randomBytes(8).b64(),
+    fun items(): List<FileMeta> = decode(readManifest()).sortedByDescending { it.addedAt }
+
+    fun stats(): VaultStats {
+        val blobFiles = if (blobsDir.exists()) blobsDir.walkTopDown().filter { it.isFile }.toList() else emptyList()
+        return VaultStats(
+            files = items().size,
+            blobs = blobFiles.size,
+            bytes = blobFiles.sumOf { it.length() },
+        )
+    }
+
+    fun readFile(meta: FileMeta): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        meta.chunks.forEach { addr ->
+            val path = blobPath(addr)
+            if (!path.exists()) error("чанк ${addr.take(6)}… не найден в локальном хранилище")
+            val plain = keys.openChunk(addr, path.readBytes())
+            // Проверка адреса: защита от подмены одного чанка другим.
+            if (keys.address(plain) != addr) error("чанк ${addr.take(6)}… повреждён")
+            out.write(plain)
+        }
+        return out.toByteArray()
+    }
+
+    fun readFile(id: String): ByteArray {
+        val meta = items().firstOrNull { it.id == id } ?: error("запись не найдена")
+        return readFile(meta)
+    }
+
+    fun readThumb(meta: FileMeta): ByteArray? {
+        val addr = meta.thumb ?: return null
+        val path = thumbPath(addr)
+        if (!path.exists()) return null
+        return keys.openThumb(addr, path.readBytes())
+    }
+
+    fun readThumb(id: String): ByteArray? = items().firstOrNull { it.id == id }?.let { readThumb(it) }
+
+    // ── запись ─────────────────────────────────────────────────────────────
+
+    fun putRecord(title: String, kind: VaultKind, note: String = ""): FileMeta {
+        val entry = FileMeta(
+            id = newId(),
             title = title.trim().ifEmpty { "Без названия" },
             kind = kind,
-            sizeText = sizeText,
+            size = 0,
             addedAt = System.currentTimeMillis(),
+            chunks = emptyList(),
+            thumb = null,
+            mime = "text/plain",
+            note = note,
         )
-        persist(items() + item)
-        return item
+        persist(items() + entry)
+        return entry
+    }
+
+    fun putFile(
+        title: String,
+        kind: VaultKind,
+        bytes: ByteArray,
+        thumbnail: ByteArray? = null,
+    ): FileMeta {
+        val addresses = ArrayList<String>()
+        var offset = 0
+        while (offset < bytes.size) {
+            val end = minOf(offset + CHUNK_SIZE, bytes.size)
+            val plain = bytes.copyOfRange(offset, end)
+            val addr = keys.address(plain)
+            val path = blobPath(addr)
+            if (!path.exists()) {
+                path.parentFile?.mkdirs()
+                writeAtomic(path, keys.sealChunk(addr, plain))
+            }
+            addresses += addr
+            offset = end
+        }
+
+        val thumbAddr = thumbnail?.let { thumb ->
+            val addr = keys.address(thumb)
+            val path = thumbPath(addr)
+            if (!path.exists()) {
+                path.parentFile?.mkdirs()
+                writeAtomic(path, keys.sealThumb(addr, thumb))
+            }
+            addr
+        }
+
+        val entry = FileMeta(
+            id = newId(),
+            title = title.trim().ifEmpty { "Без названия" },
+            kind = kind,
+            size = bytes.size.toLong(),
+            addedAt = System.currentTimeMillis(),
+            chunks = addresses,
+            thumb = thumbAddr,
+            mime = guessMime(title),
+        )
+        persist(items() + entry)
+        return entry
     }
 
     fun remove(id: String) {
         persist(items().filterNot { it.id == id })
+        gc()
     }
 
-    fun count(): Int = items().size
-
-    fun close() = key.fill(0)
-
-    private fun persist(list: List<VaultItem>) {
-        val plain = encode(list).encodeToByteArray()
-        val sealed = Crypto.seal(key, plain)
-        plain.fill(0)
-        val tmp = File(root, "items.bin.tmp")
-        tmp.writeBytes(sealed)
-        if (itemsFile.exists() && !itemsFile.delete()) tmp.delete()
-        if (!tmp.renameTo(itemsFile)) {
-            itemsFile.writeBytes(sealed)
-            tmp.delete()
+    /** Удаляет блобы и превью, на которые больше не ссылается ни одна запись. */
+    fun gc() {
+        val entries = items()
+        val liveBlobs = entries.flatMap { it.chunks }.toSet()
+        val liveThumbs = entries.mapNotNull { it.thumb }.toSet()
+        blobsDir.walkTopDown().filter { it.isFile }.forEach { file ->
+            if (file.nameWithoutExtension !in liveBlobs) file.delete()
+        }
+        thumbsDir.walkTopDown().filter { it.isFile }.forEach { file ->
+            if (file.nameWithoutExtension !in liveThumbs) file.delete()
         }
     }
 
-    /** Формат записи: поля через '|', каждое поле в base64 → никаких проблем с разделителями. */
-    private fun encode(list: List<VaultItem>): String = list.joinToString("\n") { item ->
-        listOf(item.id, item.title, item.kind.name, item.sizeText, item.addedAt.toString())
-            .joinToString("|") { it.encodeB64() }
+    fun close() = keys.wipe()
+
+    // ── внутренности ───────────────────────────────────────────────────────
+
+    private fun newId(): String = Crypto.b64(Crypto.randomBytes(9)).replace("+", "-").replace("/", "_")
+
+    private fun blobPath(addr: String) = File(File(blobsDir, addr.take(2)), "$addr.bin")
+
+    private fun thumbPath(addr: String) = File(File(thumbsDir, addr.take(2)), "$addr.bin")
+
+    private fun readManifest(): String = try {
+        Crypto.open(keys.meta, manifestFile.readBytes()).decodeToString()
+    } catch (t: Throwable) {
+        error("манифест сейфа повреждён или изменён: ${t.message}")
     }
 
-    private fun decode(raw: String): List<VaultItem> = raw.lineSequence()
+    private fun persist(list: List<FileMeta>) {
+        val plain = encode(list).encodeToByteArray()
+        val sealed = Crypto.seal(keys.meta, plain)
+        plain.fill(0)
+        writeAtomic(manifestFile, sealed)
+    }
+
+    private fun encode(list: List<FileMeta>): String = list.joinToString("\n") { entry ->
+        listOf(
+            entry.id,
+            entry.title,
+            entry.kind.name,
+            entry.size.toString(),
+            entry.addedAt.toString(),
+            entry.chunks.joinToString(","),
+            entry.thumb ?: "",
+            entry.mime,
+            entry.note,
+        ).joinToString("|") { Crypto.b64(it.encodeToByteArray()) }
+    }
+
+    private fun decode(raw: String): List<FileMeta> = raw.lineSequence()
         .filter { it.isNotBlank() }
         .mapNotNull { line ->
-            val parts = line.split("|").map { it.decodeB64() }
-            if (parts.size < 5) return@mapNotNull null
-            val kind = runCatching { VaultKind.valueOf(parts[2]) }.getOrDefault(VaultKind.DOC)
-            VaultItem(
+            val parts = line.split("|").map { String(Crypto.unb64(it)) }
+            if (parts.size < 9) return@mapNotNull null
+            FileMeta(
                 id = parts[0],
                 title = parts[1],
-                kind = kind,
-                sizeText = parts[3],
+                kind = runCatching { VaultKind.valueOf(parts[2]) }.getOrDefault(VaultKind.DOC),
+                size = parts[3].toLongOrNull() ?: 0L,
                 addedAt = parts[4].toLongOrNull() ?: 0L,
+                chunks = parts[5].split(",").filter { it.isNotBlank() },
+                thumb = parts[6].ifBlank { null },
+                mime = parts[7],
+                note = parts[8],
             )
         }
         .toList()
+
+    companion object {
+        /** 1 МиБ: компромисс между случайным доступом, памятью на T606 и оверхедом на чанк. */
+        const val CHUNK_SIZE = 1 shl 20
+    }
 }
 
-private fun ByteArray.b64(): String = Base64.getEncoder().encodeToString(this)
-private fun String.unb64(): ByteArray = Base64.getDecoder().decode(this)
-private fun String.encodeB64(): String = Base64.getEncoder().encodeToString(encodeToByteArray())
-private fun String.decodeB64(): String = String(Base64.getDecoder().decode(this))
+internal fun writeAtomic(target: File, data: ByteArray) {
+    target.parentFile?.mkdirs()
+    val tmp = File(target.parentFile, target.name + ".tmp")
+    tmp.writeBytes(data)
+    if (target.exists() && !target.delete()) tmp.delete()
+    if (!tmp.renameTo(target)) {
+        target.writeBytes(data)
+        tmp.delete()
+    }
+}
 
-private fun String.field(name: String): String =
+internal fun String.field(name: String): String =
     Regex("\"$name\"\\s*:\\s*\"?([^\",}]+)\"?").find(this)?.groupValues?.get(1)?.trim()
         ?: error("в заголовке сейфа нет поля '$name'")

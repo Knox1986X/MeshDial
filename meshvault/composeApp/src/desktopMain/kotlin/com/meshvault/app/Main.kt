@@ -6,12 +6,15 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.meshvault.app.core.AppEnv
+import com.meshvault.app.core.Bridge
 import java.io.File
 
 fun main() {
     val os = System.getProperty("os.name") ?: "Desktop"
     val home = System.getProperty("user.home") ?: "."
-    AppEnv.init(File(home, ".meshvault"), "Desktop · $os")
+    val bridge = DesktopBridge("Desktop · $os")
+    Bridge.install(bridge)
+    AppEnv.init(File(home, ".meshvault"), bridge.name)
 
     application {
         Window(
