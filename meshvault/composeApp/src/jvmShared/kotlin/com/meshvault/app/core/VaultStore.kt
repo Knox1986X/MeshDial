@@ -297,7 +297,10 @@ class VaultSession internal constructor(private val root: File, private val keys
     // ── синхронизация ──────────────────────────────────────────────────────
 
     /** Зашифрованный манифест — то, что уезжает в облако. */
-    fun exportManifest(): ByteArray = manifestFile.readBytes()
+    fun exportManifest(): ByteArray {
+        if (!manifestFile.exists()) save(VaultState(emptyList(), emptyMap()))
+        return manifestFile.readBytes()
+    }
 
     /** Зашифрованный манифест другого устройства: расшифровать, слить, сохранить. */
     fun mergeRemote(cipher: ByteArray): Int {
@@ -359,11 +362,15 @@ class VaultSession internal constructor(private val root: File, private val keys
 
     private fun thumbPath(addr: String) = File(File(thumbsDir, addr.take(2)), "$addr.bin")
 
-    private fun state(): VaultState = try {
-        val raw = Crypto.open(keys.meta, manifestFile.readBytes()).decodeToString()
-        decodeState(raw)
-    } catch (t: Throwable) {
-        error("манифест сейфа повреждён или изменён: ${t.message}")
+    private fun state(): VaultState {
+        // Новое устройство присоединяется к сейфу, имея только заголовок: манифеста ещё нет.
+        if (!manifestFile.exists()) return VaultState(emptyList(), emptyMap())
+        return try {
+            val raw = Crypto.open(keys.meta, manifestFile.readBytes()).decodeToString()
+            decodeState(raw)
+        } catch (t: Throwable) {
+            error("манифест сейфа повреждён или изменён: ${t.message}")
+        }
     }
 
     private fun save(next: VaultState) {

@@ -73,7 +73,8 @@ class GoogleDriveCloud(
 
         val existing = fileId(path)
         if (existing != null) {
-            execute("PATCH", "$apiBase/upload/drive/v3/files/$existing?uploadType=media", bytes, "application/octet-stream")
+            // HttpURLConnection не умеет PATCH; Drive для files.update принимает и PATCH, и PUT.
+            execute("PUT", "$apiBase/upload/drive/v3/files/$existing?uploadType=media", bytes, "application/octet-stream")
             return
         }
 

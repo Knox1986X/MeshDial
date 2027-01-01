@@ -122,7 +122,7 @@ class GoogleDriveCloudTest {
 
     private fun handleUpload(exchange: HttpExchange) {
         val body = exchange.requestBody.readBytes()
-        if (exchange.requestMethod == "PATCH") {
+        if (exchange.requestMethod == "PUT") {
             val id = exchange.requestURI.path.substringAfterLast('/')
             fileData[id] = body
             respond(exchange, """{"id":"$id"}""")

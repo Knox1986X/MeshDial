@@ -73,18 +73,20 @@ class SyncEngine(
             }
         }
 
-        // 5. Выгружаем то, чего в облаке нет.
+        // 5. Выгружаем то, чего в облаке нет. alreadyUploaded нужен, потому что один и тот же
+        //    чанк может встречаться в нескольких записях (дедупликация по адресу).
         var pushed = 0
+        val alreadyUploaded = HashSet<String>()
         entries.forEach { entry ->
             entry.chunks.forEach { addr ->
                 val name = "$addr.bin"
-                if (name !in remoteBlobs) {
+                if (name !in remoteBlobs && alreadyUploaded.add(name)) {
                     session.blobBytes(addr)?.let { cloud.upload("$BLOBS/$name", it); pushed++ }
                 }
             }
             entry.thumb?.let { addr ->
                 val name = "$addr.bin"
-                if (name !in remoteThumbs) {
+                if (name !in remoteThumbs && alreadyUploaded.add("thumb:$name")) {
                     session.thumbBytes(addr)?.let { cloud.upload("$THUMBS/$name", it); pushed++ }
                 }
             }
