@@ -45,9 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.meshvault.app.core.AppEnv
 import com.meshvault.app.core.Bridge
+import com.meshvault.app.core.CloudConfig
 import com.meshvault.app.core.Crypto
 import com.meshvault.app.core.FileMeta
 import com.meshvault.app.core.PickedFile
+import com.meshvault.app.core.SyncEngine
+import com.meshvault.app.core.SyncReport
 import com.meshvault.app.core.VaultKind
 import com.meshvault.app.core.VaultSession
 import com.meshvault.app.core.VaultStore
@@ -264,6 +267,7 @@ fun MainShell(session: VaultSession, onLock: () -> Unit) {
                                 .onFailure { error = it.message }
                         },
                     )
+                    2 -> CloudTab(session = session)
                     else -> SettingsTab(session = session, items = items.size, onLock = onLock)
                 }
             }
@@ -279,7 +283,7 @@ fun MainShell(session: VaultSession, onLock: () -> Unit) {
 
 @Composable
 private fun BottomBar(tab: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("Сейф" to "▣", "Галерея" to "▤", "Ещё" to "⚙")
+    val labels = listOf("Сейф" to "▣", "Галерея" to "▤", "Облако" to "☁", "Ещё" to "⚙")
     Row(
         Modifier
             .fillMaxWidth()
@@ -582,6 +586,166 @@ private fun ReaderOverlay(session: VaultSession, entry: FileMeta, onClose: () ->
     }
 }
 
+
+@Composable
+private fun CloudTab(session: VaultSession) {
+    var config by remember { mutableStateOf(CloudConfig.decode(session.loadCloudConfig()).withDeviceId()) }
+    var clientId by remember { mutableStateOf(config.clientId) }
+    var refreshToken by remember { mutableStateOf(config.refreshToken) }
+    var report by remember { mutableStateOf<SyncReport?>(null) }
+    var quota by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun persist(next: CloudConfig) {
+        val withId = next.withDeviceId()
+        config = withId
+        session.saveCloudConfig(withId.encode())
+    }
+
+    fun runSync() {
+        if (busy) return
+        val saved = config.withDeviceId()
+        persist(saved)
+        val backend = saved.backend()
+        if (backend == null) {
+            error = "Облако не настроено: выберите папку или заполните Drive"
+            return
+        }
+        busy = true
+        error = null
+        report = null
+        val result = runCatching {
+            SyncEngine(VaultStore(), session, backend, saved.deviceId).sync()
+        }
+        busy = false
+        result.onSuccess { outcome ->
+            report = outcome
+            quota = runCatching { backend.quota() }.getOrNull()
+                ?.let { (used, total) -> "${humanSize(used)} из ${humanSize(total)}" }
+        }.onFailure { error = it.message ?: it.toString() }
+    }
+
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Облако", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Mesh.Text)
+            Chip(if (config.type.isEmpty()) "не настроено" else config.type)
+        }
+        Text(
+            "устройство ${config.deviceId.take(8)}… · двусторонний синк",
+            fontSize = 11.sp,
+            color = Mesh.Dim,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        Panel {
+            Text("Через папку", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Mesh.Text)
+            Text(
+                if (Bridge.current.supportsFolderCloud) {
+                    "Укажите папку, в которую уже синхронизируется Google Drive / MEGA / Яндекс.Диск. OAuth не нужен: облачный клиент делает свою работу, шифрование — наше."
+                } else {
+                    "На Android папку выбрать нельзя — используйте Google Drive ниже (REST)."
+                },
+                fontSize = 10.sp,
+                color = Mesh.Dim2,
+                lineHeight = 13.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (config.folder.isNotBlank()) {
+                Text(
+                    config.folder,
+                    fontSize = 10.sp,
+                    color = Mesh.Mint,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            Button(
+                onClick = {
+                    runCatching { Bridge.current.pickCloudFolder() }.getOrNull()?.let { path ->
+                        persist(config.copy(type = "folder", folder = path))
+                        error = null
+                        report = null
+                    }
+                },
+                enabled = Bridge.current.supportsFolderCloud,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Mesh.Surface2),
+            ) {
+                Text(
+                    if (config.folder.isBlank()) "Выбрать папку облака" else "Сменить папку",
+                    color = Mesh.Text,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Panel {
+            Text("Google Drive (REST)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Mesh.Text)
+            Text(
+                "client_id и refresh_token вашего OAuth-клиента со скоупом drive.file",
+                fontSize = 10.sp,
+                color = Mesh.Dim2,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = clientId,
+                onValueChange = { clientId = it },
+                label = { Text("client_id") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = refreshToken,
+                onValueChange = { refreshToken = it },
+                label = { Text("refresh_token") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    persist(config.copy(type = "drive", clientId = clientId.trim(), refreshToken = refreshToken.trim()))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Mesh.Surface2),
+            ) { Text("Сохранить Drive", color = Mesh.Text) }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { runSync() }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+            Text(if (busy) "Синхронизация…" else "Синхронизировать сейчас")
+        }
+
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(error!!, fontSize = 11.sp, color = Mesh.Danger)
+        }
+        if (report != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(report!!.summary(), fontSize = 11.sp, color = Mesh.Mint)
+        }
+        if (quota != null) {
+            Spacer(Modifier.height(4.dp))
+            Text("квота: $quota", fontSize = 10.sp, color = Mesh.Dim2)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Panel {
+            Text(
+                "В облаке: header.json, manifests/<устройство>.man, blobs/, thumbs/. Имена и содержимое зашифрованы, " +
+                    "облако видит только случайные адреса чанков. Конфликты решаются по времени последнего изменения записи; " +
+                    "удаления хранятся как tombstones, поэтому не «воскресают».",
+                fontSize = 10.sp,
+                color = Mesh.Dim2,
+                lineHeight = 14.sp,
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingsTab(session: VaultSession, items: Int, onLock: () -> Unit) {
     var biometrics by remember { mutableStateOf(false) }
@@ -591,7 +755,7 @@ private fun SettingsTab(session: VaultSession, items: Int, onLock: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Text("Ещё", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Mesh.Text)
-        Text("сборка 0.2.0 · движок v1", fontSize = 11.sp, color = Mesh.Dim)
+        Text("сборка 0.3.0 · движок v1 + синк", fontSize = 11.sp, color = Mesh.Dim)
         Spacer(Modifier.height(12.dp))
 
         Panel {

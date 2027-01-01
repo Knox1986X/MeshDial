@@ -12,9 +12,24 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
+import javax.swing.JFileChooser
 
 /** Desktop-реализация моста (Linux/Windows): AWT-диалог и ImageIO. */
 class DesktopBridge(override val name: String) : PlatformBridge {
+
+    override val supportsFolderCloud: Boolean = true
+
+    override fun pickCloudFolder(): String? {
+        val chooser = JFileChooser().apply {
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            dialogTitle = "Папка облака (Google Drive / MEGA / Яндекс.Диск)"
+        }
+        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            chooser.selectedFile?.absolutePath
+        } else {
+            null
+        }
+    }
 
     override fun launchImport() {
         val dialog = FileDialog(null as Frame?, "Выберите файлы для сейфа", FileDialog.LOAD)

@@ -26,6 +26,11 @@ class AndroidBridge(private val activity: ComponentActivity) : PlatformBridge {
 
     private var launcher: ActivityResultLauncher<Array<String>>? = null
 
+    // SAF-дерево для папки облака — следующий шаг; пока на Android облако только через Drive REST.
+    override val supportsFolderCloud: Boolean = false
+
+    override fun pickCloudFolder(): String? = null
+
     fun register() {
         launcher = activity.registerForActivityResult(
             ActivityResultContracts.OpenMultipleDocuments(),

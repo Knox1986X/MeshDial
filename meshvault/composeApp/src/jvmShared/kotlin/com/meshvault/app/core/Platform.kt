@@ -13,6 +13,12 @@ data class PickedFile(val name: String, val bytes: ByteArray)
 interface PlatformBridge {
     val name: String
 
+    /** Умеет ли платформа работать с облаком «как папка» (нужен файловый пикер каталога). */
+    val supportsFolderCloud: Boolean
+
+    /** Выбрать каталог облака; null, если пользователь отменил или платформа не умеет. */
+    fun pickCloudFolder(): String?
+
     /** Открыть системный выбор файлов; результат придёт в [Bridge.deliverImport]. */
     fun launchImport()
 

@@ -6,11 +6,14 @@ import java.io.File
  * Локальный сейф v1.
  *
  *   <dataDir>/vault/header.json            открытый заголовок: KDF, параметры, соль, check
- *   <dataDir>/vault/manifest.bin          AES-256-GCM(K_meta): список записей и адреса чанков
+ *   <dataDir>/vault/manifest.bin          AES-256-GCM(K_meta): записи + tombstones
  *   <dataDir>/vault/blobs/<2>/<addr>.bin  шифрованные чанки по 1 МиБ
  *   <dataDir>/vault/thumbs/<2>/<addr>.bin шифрованные превью
+ *   <dataDir>/vault/cloud.cfg             настройки облака (зашифрованы K_meta)
  *
- * Записи и манифест пишутся атомарно (tmp + rename). Ключи живут только в памяти сессии.
+ * Манифест — это состояние для слияния: записи и «надгробия» удалённых записей
+ * (id → время удаления). Слияние двух устройств: запись побеждает по updatedAt,
+ * удаление скрывает запись, если случилось позже последнего изменения.
  */
 data class KdfParams(
     val memoryKiB: Int = 16 * 1024,
@@ -62,6 +65,11 @@ internal class Keys(
 
 data class VaultStats(val files: Int, val blobs: Int, val bytes: Long)
 
+internal data class VaultState(
+    val entries: List<FileMeta>,
+    val tombstones: Map<String, Long>,
+)
+
 class VaultStore(
     private val root: File = File(AppEnv.dataDir, "vault"),
     private val kdf: KdfParams = KdfParams.fresh(),
@@ -77,6 +85,13 @@ class VaultStore(
     fun location(): String = root.absolutePath
 
     fun headerSummary(): String = if (exists()) headerFile.readText().trim() else "сейф не создан"
+
+    fun headerBytes(): ByteArray = headerFile.readBytes()
+
+    /** Присоединиться к существующему сейфу: берём заголовок из облака до разблокировки. */
+    fun adoptHeader(bytes: ByteArray) {
+        writeAtomic(headerFile, bytes)
+    }
 
     fun create(pin: String): VaultSession {
         require(pin.length >= MIN_PIN) { "PIN должен быть не короче $MIN_PIN цифр" }
@@ -106,7 +121,7 @@ class VaultStore(
     fun unlock(pin: String): VaultSession? {
         if (!exists()) return null
         val header = headerFile.readText()
-        val salt = header.field("salt").let(Crypto::unb64)
+        val salt = Crypto.unb64(header.field("salt"))
         val master = when (header.field("kdf")) {
             Crypto.ARGON2 -> Crypto.argon2id(
                 pin,
@@ -115,13 +130,13 @@ class VaultStore(
                 header.field("t").toIntOrNull() ?: 3,
                 header.field("p").toIntOrNull() ?: 1,
             )
-            // Совместимость с сейфами, созданными первой сборкой.
+            // Совместимость с сейфами первой сборки.
             else -> Crypto.pbkdf2(pin, salt, header.field("iter").toIntOrNull() ?: 200_000)
         }
         val keys = Keys.derive(master)
         master.fill(0)
         return try {
-            Crypto.open(keys.meta, header.field("check").let(Crypto::unb64))
+            Crypto.open(keys.meta, Crypto.unb64(header.field("check")))
             VaultSession(root, keys)
         } catch (t: Throwable) {
             keys.wipe()
@@ -135,21 +150,22 @@ class VaultStore(
     }
 }
 
-/** Открытая сессия: ключи в памяти, работа с манифестом и блобами. */
+/** Открытая сессия: ключи в памяти, работа с состоянием, блобами и настройками облака. */
 class VaultSession internal constructor(private val root: File, private val keys: Keys) {
 
     private val manifestFile = File(root, "manifest.bin")
+    private val cloudConfigFile = File(root, "cloud.cfg")
     private val blobsDir = File(root, "blobs")
     private val thumbsDir = File(root, "thumbs")
 
     // ── чтение ─────────────────────────────────────────────────────────────
 
-    fun items(): List<FileMeta> = decode(readManifest()).sortedByDescending { it.addedAt }
+    fun items(): List<FileMeta> = state().entries.sortedByDescending { it.addedAt }
 
     fun stats(): VaultStats {
         val blobFiles = if (blobsDir.exists()) blobsDir.walkTopDown().filter { it.isFile }.toList() else emptyList()
         return VaultStats(
-            files = items().size,
+            files = state().entries.size,
             blobs = blobFiles.size,
             bytes = blobFiles.sumOf { it.length() },
         )
@@ -161,7 +177,6 @@ class VaultSession internal constructor(private val root: File, private val keys
             val path = blobPath(addr)
             if (!path.exists()) error("чанк ${addr.take(6)}… не найден в локальном хранилище")
             val plain = keys.openChunk(addr, path.readBytes())
-            // Проверка адреса: защита от подмены одного чанка другим.
             if (keys.address(plain) != addr) error("чанк ${addr.take(6)}… повреждён")
             out.write(plain)
         }
@@ -185,18 +200,21 @@ class VaultSession internal constructor(private val root: File, private val keys
     // ── запись ─────────────────────────────────────────────────────────────
 
     fun putRecord(title: String, kind: VaultKind, note: String = ""): FileMeta {
+        val now = System.currentTimeMillis()
         val entry = FileMeta(
             id = newId(),
             title = title.trim().ifEmpty { "Без названия" },
             kind = kind,
             size = 0,
-            addedAt = System.currentTimeMillis(),
+            addedAt = now,
+            updatedAt = now,
             chunks = emptyList(),
             thumb = null,
             mime = "text/plain",
             note = note,
         )
-        persist(items() + entry)
+        val current = state()
+        save(current.copy(entries = current.entries + entry))
         return entry
     }
 
@@ -231,28 +249,39 @@ class VaultSession internal constructor(private val root: File, private val keys
             addr
         }
 
+        val now = System.currentTimeMillis()
         val entry = FileMeta(
             id = newId(),
             title = title.trim().ifEmpty { "Без названия" },
             kind = kind,
             size = bytes.size.toLong(),
-            addedAt = System.currentTimeMillis(),
+            addedAt = now,
+            updatedAt = now,
             chunks = addresses,
             thumb = thumbAddr,
             mime = guessMime(title),
         )
-        persist(items() + entry)
+        val current = state()
+        save(current.copy(entries = current.entries + entry))
         return entry
     }
 
     fun remove(id: String) {
-        persist(items().filterNot { it.id == id })
+        val current = state()
+        val tombstones = current.tombstones.toMutableMap()
+        tombstones[id] = System.currentTimeMillis()
+        save(
+            VaultState(
+                entries = current.entries.filterNot { it.id == id },
+                tombstones = tombstones,
+            ),
+        )
         gc()
     }
 
     /** Удаляет блобы и превью, на которые больше не ссылается ни одна запись. */
     fun gc() {
-        val entries = items()
+        val entries = state().entries
         val liveBlobs = entries.flatMap { it.chunks }.toSet()
         val liveThumbs = entries.mapNotNull { it.thumb }.toSet()
         blobsDir.walkTopDown().filter { it.isFile }.forEach { file ->
@@ -265,6 +294,63 @@ class VaultSession internal constructor(private val root: File, private val keys
 
     fun close() = keys.wipe()
 
+    // ── синхронизация ──────────────────────────────────────────────────────
+
+    /** Зашифрованный манифест — то, что уезжает в облако. */
+    fun exportManifest(): ByteArray = manifestFile.readBytes()
+
+    /** Зашифрованный манифест другого устройства: расшифровать, слить, сохранить. */
+    fun mergeRemote(cipher: ByteArray): Int {
+        val remoteText = try {
+            Crypto.open(keys.meta, cipher).decodeToString()
+        } catch (t: Throwable) {
+            return 0 // чужой/битый манифест — молча игнорируем, синк продолжается
+        }
+        if (remoteText.isBlank()) return 0
+        val local = state()
+        val remote = decodeState(remoteText)
+        val merged = merge(local, remote)
+        val changed = countChanges(local, merged)
+        if (changed > 0) save(merged)
+        return changed
+    }
+
+    fun tombstones(): Map<String, Long> = state().tombstones
+
+    fun hasBlob(addr: String): Boolean = blobPath(addr).exists()
+
+    fun blobBytes(addr: String): ByteArray? =
+        blobPath(addr).takeIf { it.exists() }?.readBytes()
+
+    fun putBlob(addr: String, cipher: ByteArray) {
+        val path = blobPath(addr)
+        if (!path.exists()) writeAtomic(path, cipher)
+    }
+
+    fun hasThumb(addr: String): Boolean = thumbPath(addr).exists()
+
+    fun thumbBytes(addr: String): ByteArray? =
+        thumbPath(addr).takeIf { it.exists() }?.readBytes()
+
+    fun putThumb(addr: String, cipher: ByteArray) {
+        val path = thumbPath(addr)
+        if (!path.exists()) writeAtomic(path, cipher)
+    }
+
+    fun saveCloudConfig(text: String) {
+        writeAtomic(cloudConfigFile, Crypto.seal(keys.meta, text.encodeToByteArray()))
+    }
+
+    fun loadCloudConfig(): String? = try {
+        if (cloudConfigFile.exists()) {
+            Crypto.open(keys.meta, cloudConfigFile.readBytes()).decodeToString()
+        } else {
+            null
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
     // ── внутренности ───────────────────────────────────────────────────────
 
     private fun newId(): String = Crypto.b64(Crypto.randomBytes(9)).replace("+", "-").replace("/", "_")
@@ -273,51 +359,109 @@ class VaultSession internal constructor(private val root: File, private val keys
 
     private fun thumbPath(addr: String) = File(File(thumbsDir, addr.take(2)), "$addr.bin")
 
-    private fun readManifest(): String = try {
-        Crypto.open(keys.meta, manifestFile.readBytes()).decodeToString()
+    private fun state(): VaultState = try {
+        val raw = Crypto.open(keys.meta, manifestFile.readBytes()).decodeToString()
+        decodeState(raw)
     } catch (t: Throwable) {
         error("манифест сейфа повреждён или изменён: ${t.message}")
     }
 
-    private fun persist(list: List<FileMeta>) {
-        val plain = encode(list).encodeToByteArray()
+    private fun save(next: VaultState) {
+        val plain = encodeState(next).encodeToByteArray()
         val sealed = Crypto.seal(keys.meta, plain)
         plain.fill(0)
         writeAtomic(manifestFile, sealed)
     }
 
-    private fun encode(list: List<FileMeta>): String = list.joinToString("\n") { entry ->
-        listOf(
-            entry.id,
-            entry.title,
-            entry.kind.name,
-            entry.size.toString(),
-            entry.addedAt.toString(),
-            entry.chunks.joinToString(","),
-            entry.thumb ?: "",
-            entry.mime,
-            entry.note,
-        ).joinToString("|") { Crypto.b64(it.encodeToByteArray()) }
+    private fun decodeState(raw: String): VaultState {
+        val entries = ArrayList<FileMeta>()
+        val tombstones = HashMap<String, Long>()
+        raw.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            when {
+                line.startsWith("t|") -> {
+                    val parts = line.split("|")
+                    if (parts.size >= 3) {
+                        val id = String(Crypto.unb64(parts[1]))
+                        val ts = parts[2].toLongOrNull() ?: 0L
+                        tombstones[id] = ts
+                    }
+                }
+                line.startsWith("e|") -> parseEntry(line.removePrefix("e|"))?.let { entries += it }
+                else -> parseEntry(line)?.let { entries += it } // формат первой сборки
+            }
+        }
+        return VaultState(entries, tombstones)
     }
 
-    private fun decode(raw: String): List<FileMeta> = raw.lineSequence()
-        .filter { it.isNotBlank() }
-        .mapNotNull { line ->
-            val parts = line.split("|").map { String(Crypto.unb64(it)) }
-            if (parts.size < 9) return@mapNotNull null
-            FileMeta(
-                id = parts[0],
-                title = parts[1],
-                kind = runCatching { VaultKind.valueOf(parts[2]) }.getOrDefault(VaultKind.DOC),
-                size = parts[3].toLongOrNull() ?: 0L,
-                addedAt = parts[4].toLongOrNull() ?: 0L,
-                chunks = parts[5].split(",").filter { it.isNotBlank() },
-                thumb = parts[6].ifBlank { null },
-                mime = parts[7],
-                note = parts[8],
-            )
+    private fun parseEntry(payload: String): FileMeta? {
+        val parts = payload.split("|").map { String(Crypto.unb64(it)) }
+        if (parts.size < 9) return null
+        val addedAt = parts[4].toLongOrNull() ?: 0L
+        // legacy-формат: id|title|kind|size|addedAt|chunks|thumb|mime|note
+        val updatedAt = if (parts.size >= 10) parts[5].toLongOrNull() ?: addedAt else addedAt
+        val shift = if (parts.size >= 10) 1 else 0
+        return FileMeta(
+            id = parts[0],
+            title = parts[1],
+            kind = runCatching { VaultKind.valueOf(parts[2]) }.getOrDefault(VaultKind.DOC),
+            size = parts[3].toLongOrNull() ?: 0L,
+            addedAt = addedAt,
+            updatedAt = updatedAt,
+            chunks = parts[5 + shift].split(",").filter { it.isNotBlank() },
+            thumb = parts[6 + shift].ifBlank { null },
+            mime = parts[7 + shift],
+            note = parts[8 + shift],
+        )
+    }
+
+    private fun encodeState(next: VaultState): String = buildString {
+        next.entries.forEach { entry ->
+            val fields = listOf(
+                entry.id,
+                entry.title,
+                entry.kind.name,
+                entry.size.toString(),
+                entry.addedAt.toString(),
+                entry.updatedAt.toString(),
+                entry.chunks.joinToString(","),
+                entry.thumb ?: "",
+                entry.mime,
+                entry.note,
+            ).joinToString("|") { Crypto.b64(it.encodeToByteArray()) }
+            append("e|").append(fields).append('\n')
         }
-        .toList()
+        next.tombstones.forEach { (id, ts) ->
+            append("t|").append(Crypto.b64(id.encodeToByteArray())).append('|').append(ts).append('\n')
+        }
+    }
+
+    private fun merge(local: VaultState, remote: VaultState): VaultState {
+        val byId = LinkedHashMap<String, FileMeta>()
+        (local.entries + remote.entries).forEach { entry ->
+            val existing = byId[entry.id]
+            if (existing == null || entry.updatedAt > existing.updatedAt) byId[entry.id] = entry
+        }
+        val tombstones = HashMap<String, Long>()
+        (local.tombstones.keys + remote.tombstones.keys).forEach { id ->
+            val a = local.tombstones[id] ?: 0L
+            val b = remote.tombstones[id] ?: 0L
+            tombstones[id] = maxOf(a, b)
+        }
+        val visible = byId.values.filter { entry -> (tombstones[entry.id] ?: 0L) < entry.updatedAt }
+        return VaultState(visible, tombstones)
+    }
+
+    private fun countChanges(before: VaultState, after: VaultState): Int {
+        val beforeIds = before.entries.associateBy { it.id }
+        val afterIds = after.entries.associateBy { it.id }
+        var changed = 0
+        afterIds.forEach { (id, entry) ->
+            val old = beforeIds[id]
+            if (old == null || old.updatedAt != entry.updatedAt) changed++
+        }
+        changed += beforeIds.keys.count { it !in afterIds }
+        return changed
+    }
 
     companion object {
         /** 1 МиБ: компромисс между случайным доступом, памятью на T606 и оверхедом на чанк. */

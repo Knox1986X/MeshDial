@@ -18,6 +18,8 @@ data class FileMeta(
     val kind: VaultKind,
     val size: Long,
     val addedAt: Long,
+    /** Время последнего изменения записи — по нему разрешаются конфликты при синхронизации. */
+    val updatedAt: Long = addedAt,
     val chunks: List<String>,
     val thumb: String?,
     val mime: String,
